@@ -34,3 +34,5 @@ pwdlib[argon2]==0.4.2
 PyJWT==2.15.1
 
 streamlit>=1.40,<2
+
+google-api-python-client>=2.0,<3.0
