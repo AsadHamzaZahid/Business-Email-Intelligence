@@ -1,10 +1,13 @@
+﻿from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database.dependencies import get_db
+from backend.models.email_action import EmailAction
 from backend.schemas.email_api import (
     ActionEditRequest,
     ActionReviewRequest,
@@ -18,11 +21,33 @@ from backend.services.email_action_service import (
     reject_action,
 )
 
-
 router = APIRouter(
     prefix="/actions",
     tags=["Email Action Approval"],
 )
+
+
+@router.get("/", response_model=list[EmailActionRead])
+def list_email_actions(
+    approval_status: Literal["pending", "approved", "rejected"] | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    query = select(EmailAction)
+
+    if approval_status is not None:
+        query = query.where(
+            EmailAction.approval_status == approval_status
+        )
+
+    query = (
+        query.order_by(EmailAction.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+
+    return db.execute(query).scalars().all()
 
 
 @router.post(

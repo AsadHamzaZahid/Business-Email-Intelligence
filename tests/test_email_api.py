@@ -423,3 +423,133 @@ def test_unexpected_analysis_failure_is_sanitized_and_rolled_back(
     assert str(email.id) in caplog.text
     assert "LookupError" in caplog.text
     assert "private diagnostic text" not in caplog.text
+
+# --- Wingmate inbox, action queue, and Gmail sync API tests ---
+
+def test_list_emails_excludes_deleted_messages(api_client):
+    client, db = api_client
+    email = create_test_email(db)
+
+    deleted_email = Email(
+        email_account_id=email.email_account_id,
+        thread_id=email.thread_id,
+        gmail_message_id="test-message-deleted",
+        sender="other@example.com",
+        subject="Deleted message",
+        body_text="This message should not appear.",
+        received_at=datetime.now(timezone.utc),
+        gmail_labels=["INBOX"],
+        is_deleted=True,
+    )
+    db.add(deleted_email)
+    db.commit()
+
+    response = client.get("/emails/")
+
+    assert response.status_code == 200
+    returned_ids = [item["id"] for item in response.json()]
+    assert str(email.id) in returned_ids
+    assert str(deleted_email.id) not in returned_ids
+
+
+def test_list_emails_supports_account_filter_and_limit(api_client):
+    client, db = api_client
+    email = create_test_email(db)
+
+    response = client.get(
+        "/emails/",
+        params={"account_id": str(email.email_account_id), "limit": 1},
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["id"] == str(email.id)
+
+
+def test_list_email_actions_filters_by_approval_status(api_client):
+    from backend.models.email_action import EmailAction
+
+    client, db = api_client
+    email = create_test_email(db)
+
+    pending_action = EmailAction(
+        email_id=email.id,
+        description="Review the proposal",
+        original_description="Review the proposal",
+        approval_status="pending",
+    )
+    approved_action = EmailAction(
+        email_id=email.id,
+        description="Send the approved proposal",
+        original_description="Send the approved proposal",
+        approval_status="approved",
+    )
+    db.add_all([pending_action, approved_action])
+    db.commit()
+
+    response = client.get(
+        "/actions/",
+        params={"approval_status": "pending"},
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["id"] == str(pending_action.id)
+    assert response.json()[0]["approval_status"] == "pending"
+
+
+def test_list_email_actions_rejects_invalid_status(api_client):
+    client, db = api_client
+
+    response = client.get(
+        "/actions/",
+        params={"approval_status": "archived"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_sync_email_account_calls_existing_sync_service(
+    api_client,
+    monkeypatch,
+):
+    client, db = api_client
+    email = create_test_email(db)
+
+    sync_mock = Mock(
+        return_value={
+            "account_id": str(email.email_account_id),
+            "messages_found": 4,
+            "messages_processed": 4,
+            "messages_deleted": 0,
+            "sync_type": "full",
+            "history_id": "12345",
+            "last_synced_at": "2026-12-22T10:00:00+00:00",
+        }
+    )
+
+    monkeypatch.setattr(
+        "backend.api.routes.accounts.sync_gmail_account",
+        sync_mock,
+    )
+
+    response = client.post(
+        f"/accounts/{email.email_account_id}/sync"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["messages_processed"] == 4
+    sync_mock.assert_called_once()
+
+
+def test_sync_email_account_not_found(api_client):
+    import uuid
+
+    client, db = api_client
+
+    response = client.post(
+        f"/accounts/{uuid.uuid4()}/sync"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Email account not found."
