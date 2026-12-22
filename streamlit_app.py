@@ -1,10 +1,10 @@
 ﻿import os
 from pathlib import Path
+from uuid import UUID
 
 import streamlit as st
 
-# Load Streamlit Cloud secrets into environment variables before
-# importing the existing backend configuration and services.
+# Load deployment secrets before importing backend configuration.
 try:
     for key, value in st.secrets.items():
         if not isinstance(value, dict):
@@ -12,300 +12,856 @@ try:
 except Exception:
     pass
 
-from backend.services.auth_service import (
-    authenticate_admin,
-    InvalidAdminCredentialsError,
-)
-from backend.services.login_rate_limiter import (
-    get_login_block_seconds,
-    record_failed_login,
-    reset_login_attempts,
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
+from googleapiclient.discovery import build
+
+from backend.core.config import settings
+from backend.database.connection import SessionLocal
+from backend.models import EmailAccount, Email, EmailIntelligence, EmailAction
+from backend.services.google_oauth import create_google_flow
+from backend.services.google_account import save_google_credentials
+from backend.services.gmail_sync import sync_gmail_account
+from backend.services.email_processing_service import process_email
+from backend.services.email_action_service import (
+    approve_action,
+    reject_action,
+    edit_action,
 )
 
 st.set_page_config(
-    page_title="Wingmate | Business Email Intelligence",
-    page_icon="W",
+    page_title="Wingmate | Email Intelligence",
+    page_icon="✦",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
-BASE_DIR = Path(__file__).parent
-CSS_PATH = BASE_DIR / "frontend" / "styles.css"
+APP_URL = os.getenv(
+    "WINGMATE_APP_URL",
+    "https://wingmate.streamlit.app/"
+).strip()
 
-# Reuse the existing frontend stylesheet.
-existing_css = CSS_PATH.read_text(encoding="utf-8-sig") if CSS_PATH.exists() else ""
+if not APP_URL.endswith("/"):
+    APP_URL += "/"
 
-st.markdown(
-    f"""
-    <style>
-    {existing_css}
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
-    .stApp {{
-        background: #10131c;
-        color: #edf0f7;
-    }}
-
-    [data-testid="stHeader"] {{
-        background: transparent;
-    }}
-
-    .block-container {{
-        max-width: 1250px;
-        padding: 3rem 4rem;
-    }}
-
-    [data-testid="stTextInput"] label {{
-        color: #dce0eb;
-        font-size: 13px;
-        font-weight: 600;
-    }}
-
-    [data-testid="stTextInput"] input {{
-        background: #181c29;
-        color: #edf0f7;
-        border: 1px solid rgba(255,255,255,.09);
-        border-radius: 9px;
-        min-height: 49px;
-    }}
-
-    [data-testid="stTextInput"] input:focus {{
-        border-color: #a99aff;
-        box-shadow: 0 0 0 2px rgba(169,154,255,.15);
-    }}
-
-    [data-testid="stFormSubmitButton"] button {{
-        background: #a99aff;
-        color: #171326;
-        border: none;
-        border-radius: 9px;
-        min-height: 49px;
-        font-weight: 700;
-        width: 100%;
-    }}
-
-    [data-testid="stFormSubmitButton"] button:hover {{
-        background: #b9adff;
-        color: #171326;
-    }}
-
-    .brand-panel {{
-        min-height: 560px;
-        padding: 45px 35px;
-        border-radius: 16px;
-        background:
-            radial-gradient(ellipse at 15% 85%, rgba(119,96,211,.19), transparent 48%),
-            linear-gradient(145deg, #1a1d2b, #11141e 70%);
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-    }}
-
-    .brand {{
-        font-size: 21px;
-        font-weight: 700;
-        letter-spacing: -.7px;
-    }}
-
-    .brand-mark {{
-        display: inline-grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        margin-right: 10px;
-        border-radius: 11px;
-        color: #171326;
-        background: #a99aff;
-        font-weight: 800;
-    }}
-
-    .brand-message {{
-        margin-top: 100px;
-        margin-bottom: 80px;
-    }}
-
-    .eyebrow {{
-        color: #a99aff;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 2px;
-    }}
-
-    .brand-message h1 {{
-        margin: 22px 0;
-        font-size: clamp(38px, 4vw, 62px);
-        line-height: 1.08;
-        letter-spacing: -3px;
-        color: #edf0f7;
-    }}
-
-    .brand-message h1 span {{
-        color: #a99aff;
-    }}
-
-    .brand-message p {{
-        max-width: 410px;
-        color: #a8adbc;
-        font-size: 15px;
-        line-height: 1.8;
-    }}
-
-    .brand-footer {{
-        color: #737b8d;
-        font-size: 12px;
-    }}
-
-    .login-heading h2 {{
-        color: #edf0f7;
-        font-size: 34px;
-        letter-spacing: -1.2px;
-        margin-bottom: 8px;
-    }}
-
-    .login-heading p {{
-        color: #9299aa;
-        font-size: 14px;
-        line-height: 1.6;
-    }}
-
-    .security-note {{
-        color: #81899a;
-        font-size: 11px;
-        text-align: center;
-        margin-top: 25px;
-    }}
-
-    @media (max-width: 760px) {{
-        .block-container {{
-            padding: 1.5rem 1rem;
-        }}
-
-        .brand-panel {{
-            min-height: 300px;
-        }}
-
-        .brand-message {{
-            margin: 45px 0;
-        }}
-    }}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-# Existing login limiter is reused. This is a single-admin
-# application, so the Streamlit login shares one limiter key.
-LOGIN_KEY = "streamlit-admin"
-
-if "wingmate_token" not in st.session_state:
-    st.session_state.wingmate_token = None
-
-if "wingmate_authenticated" not in st.session_state:
-    st.session_state.wingmate_authenticated = False
+:root {
+    --bg: #10131b;
+    --panel: #181d29;
+    --panel2: #1e2432;
+    --line: rgba(255,255,255,.075);
+    --text: #edf0f7;
+    --muted: #929bad;
+    --purple: #a99aff;
+    --green: #6dd6a5;
+    --red: #ff858d;
+    --amber: #f3c879;
+}
+.stApp {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+}
+[data-testid="stHeader"] { background: transparent; }
+.block-container {
+    max-width: 1450px;
+    padding: 2rem 2.5rem 4rem;
+}
+h1,h2,h3,h4 {
+    font-family: 'Manrope', sans-serif;
+    letter-spacing: -.7px;
+}
+h1 { font-size: 2rem !important; font-weight: 800 !important; }
+h2 { font-size: 1.45rem !important; font-weight: 750 !important; }
+h3 { font-size: 1.05rem !important; font-weight: 700 !important; }
+p, label { color: var(--text); }
+small, .muted { color: var(--muted); }
+[data-testid="stSidebar"] {
+    background: #141824;
+    border-right: 1px solid var(--line);
+}
+[data-testid="stSidebar"] .block-container { padding: 1.5rem 1rem; }
+[data-testid="stMetric"] {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 18px 20px;
+    border-radius: 13px;
+}
+[data-testid="stMetricLabel"] { color: var(--muted); }
+[data-testid="stMetricValue"] {
+    color: var(--text);
+    font-family: 'Manrope', sans-serif;
+}
+.stButton > button, .stLinkButton > a {
+    border-radius: 9px;
+    min-height: 42px;
+    font-weight: 650;
+    border: 1px solid var(--line);
+}
+.stButton > button[kind="primary"] {
+    background: var(--purple);
+    color: #171326;
+    border: 0;
+}
+.stButton > button:hover { border-color: var(--purple); }
+.stTextInput input, .stTextArea textarea, .stSelectbox [data-baseweb="select"] {
+    background: var(--panel);
+    border-color: var(--line);
+    border-radius: 9px;
+}
+.wm-brand {
+    font-family: 'Manrope', sans-serif;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -1px;
+    padding: 8px 0 28px;
+}
+.wm-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--purple);
+    color: #171326;
+    margin-right: 9px;
+    font-weight: 900;
+}
+.eyebrow {
+    color: var(--purple);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+.hero {
+    background: radial-gradient(ellipse at 85% 5%, rgba(169,154,255,.15), transparent 45%),
+                linear-gradient(135deg,#1b2030,#151925);
+    border: 1px solid var(--line);
+    border-radius: 17px;
+    padding: 28px 30px;
+    margin-bottom: 22px;
+}
+.hero p { color: var(--muted); max-width: 650px; line-height: 1.7; }
+.email-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 15px 17px;
+    margin-bottom: 9px;
+}
+.email-subject { font-weight: 700; font-size: 14px; }
+.email-meta { color: var(--muted); font-size: 12px; margin-top: 5px; }
+.pill {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 20px;
+    background: #292d40;
+    color: #c9c2ff;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+}
+.pill-red { background: rgba(255,133,141,.13); color: var(--red); }
+.pill-amber { background: rgba(243,200,121,.13); color: var(--amber); }
+.pill-green { background: rgba(109,214,165,.13); color: var(--green); }
+.detail-panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+}
+hr { border-color: var(--line); }
+[data-testid="stExpander"] {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+footer { visibility: hidden; }
+@media(max-width:800px) {
+    .block-container { padding: 1rem .8rem 3rem; }
+}
+</style>
+""", unsafe_allow_html=True)
 
 
-if st.session_state.wingmate_authenticated:
-    st.title("Welcome to Wingmate")
-    st.success("Authentication successful.")
-    st.write("Your secure session is active.")
+def db_session():
+    return SessionLocal()
 
-    if st.button("Sign out"):
-        st.session_state.wingmate_token = None
-        st.session_state.wingmate_authenticated = False
+
+def get_account():
+    account_id = st.session_state.get("wingmate_account_id")
+    if not account_id:
+        return None
+    with db_session() as db:
+        return db.get(EmailAccount, UUID(str(account_id)))
+
+
+def get_emails(account_id, category=None, urgency=None, search_text=""):
+    with db_session() as db:
+        query = (
+            select(Email)
+            .options(
+                selectinload(Email.intelligence),
+                selectinload(Email.action_items),
+            )
+            .where(
+                Email.email_account_id == account_id,
+                Email.is_deleted.is_(False),
+            )
+            .order_by(Email.received_at.desc())
+        )
+        rows = list(db.scalars(query).all())
+
+    if category and category != "All":
+        rows = [
+            e for e in rows
+            if e.intelligence and e.intelligence.category.lower() == category.lower()
+        ]
+
+    if urgency and urgency != "All":
+        rows = [
+            e for e in rows
+            if e.intelligence and e.intelligence.urgency.lower() == urgency.lower()
+        ]
+
+    if search_text:
+        term = search_text.lower()
+        rows = [
+            e for e in rows
+            if term in (e.sender or "").lower()
+            or term in (e.subject or "").lower()
+            or term in (e.body_text or "").lower()
+        ]
+
+    return rows
+
+
+def get_counts(account_id):
+    with db_session() as db:
+        total = db.scalar(
+            select(func.count(Email.id)).where(
+                Email.email_account_id == account_id,
+                Email.is_deleted.is_(False),
+            )
+        ) or 0
+
+        analyzed = db.scalar(
+            select(func.count(EmailIntelligence.id))
+            .join(Email, Email.id == EmailIntelligence.email_id)
+            .where(
+                Email.email_account_id == account_id,
+                Email.is_deleted.is_(False),
+            )
+        ) or 0
+
+        pending = db.scalar(
+            select(func.count(EmailAction.id))
+            .join(Email, Email.id == EmailAction.email_id)
+            .where(
+                Email.email_account_id == account_id,
+                EmailAction.approval_status == "pending",
+                Email.is_deleted.is_(False),
+            )
+        ) or 0
+
+        urgent = db.scalar(
+            select(func.count(EmailIntelligence.id))
+            .join(Email, Email.id == EmailIntelligence.email_id)
+            .where(
+                Email.email_account_id == account_id,
+                EmailIntelligence.urgency.in_(["high", "critical"]),
+                Email.is_deleted.is_(False),
+            )
+        ) or 0
+
+    return total, analyzed, pending, urgent
+
+
+def start_google_connection():
+    flow = create_google_flow(autogenerate_code_verifier=True)
+    flow.redirect_uri = APP_URL
+    authorization_url, state = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent",
+    )
+    st.session_state["wingmate_oauth_state"] = state
+    st.session_state["wingmate_oauth_verifier"] = flow.code_verifier
+    st.link_button(
+        "Continue with Google",
+        authorization_url,
+        type="primary",
+        use_container_width=True,
+    )
+
+
+def handle_google_callback():
+    params = st.query_params
+    code = params.get("code")
+    returned_state = params.get("state")
+    error = params.get("error")
+
+    if error:
+        st.error("Google authorization was cancelled or could not be completed.")
+        return
+
+    if not code:
+        return
+
+    expected_state = st.session_state.get("wingmate_oauth_state")
+    verifier = st.session_state.get("wingmate_oauth_verifier")
+
+    if (
+        not expected_state
+        or not verifier
+        or not returned_state
+        or returned_state != expected_state
+    ):
+        st.error("The Google authorization session expired. Please connect again.")
+        return
+
+    try:
+        flow = create_google_flow(
+            state=expected_state,
+            code_verifier=verifier,
+        )
+        flow.redirect_uri = APP_URL
+        flow.fetch_token(code=code)
+
+        gmail = build(
+            "gmail",
+            "v1",
+            credentials=flow.credentials,
+            cache_discovery=False,
+        )
+        profile = gmail.users().getProfile(userId="me").execute()
+        email_address = profile.get("emailAddress")
+
+        if not email_address:
+            raise RuntimeError("Google did not return an email address.")
+
+        with db_session() as db:
+            account = save_google_credentials(
+                db=db,
+                email_address=email_address,
+                credentials=flow.credentials,
+            )
+            st.session_state["wingmate_account_id"] = str(account.id)
+            st.session_state["wingmate_email"] = account.email_address
+
+        st.session_state.pop("wingmate_oauth_state", None)
+        st.session_state.pop("wingmate_oauth_verifier", None)
+        st.query_params.clear()
+        st.success(f"Gmail connected: {email_address}")
         st.rerun()
 
-else:
-    left, right = st.columns([1, 1], gap="large")
+    except Exception as exc:
+        st.error(f"Google connection failed: {type(exc).__name__}")
+        st.caption("Check the Google OAuth redirect URI and application secrets.")
+
+
+def run_sync(account_id):
+    with st.spinner("Synchronizing your Gmail inbox..."):
+        try:
+            with db_session() as db:
+                result = sync_gmail_account(
+                    db=db,
+                    account_id=account_id,
+                    max_messages=100,
+                )
+            st.success(
+                f"Sync complete. {result.get('messages_processed', 0)} "
+                "messages processed."
+            )
+        except Exception as exc:
+            st.error(f"Synchronization failed: {type(exc).__name__}")
+
+
+def analyze_pending(account_id, batch_size=10):
+    with db_session() as db:
+        pending_ids = list(
+            db.scalars(
+                select(Email.id)
+                .outerjoin(
+                    EmailIntelligence,
+                    EmailIntelligence.email_id == Email.id,
+                )
+                .where(
+                    Email.email_account_id == account_id,
+                    Email.is_deleted.is_(False),
+                    EmailIntelligence.id.is_(None),
+                )
+                .order_by(Email.received_at.desc())
+                .limit(batch_size)
+            ).all()
+        )
+
+    if not pending_ids:
+        st.info("All currently available emails have been analyzed.")
+        return
+
+    progress = st.progress(0)
+    status = st.empty()
+    completed = 0
+    failures = 0
+
+    for index, email_id in enumerate(pending_ids, start=1):
+        status.write(f"Analyzing email {index} of {len(pending_ids)}...")
+        try:
+            with db_session() as db:
+                process_email(session=db, email_id=email_id)
+                db.commit()
+            completed += 1
+        except Exception:
+            failures += 1
+        progress.progress(index / len(pending_ids))
+
+    status.empty()
+    st.success(f"Analysis complete: {completed} successful, {failures} failed.")
+
+
+def priority_label(email):
+    intelligence = email.intelligence
+    if not intelligence:
+        return "Not analyzed", "pill"
+    score = intelligence.priority_score or 0
+    if intelligence.urgency.lower() in ("critical", "high") or score >= 80:
+        return "High priority", "pill pill-red"
+    if intelligence.urgency.lower() == "medium" or score >= 50:
+        return "Needs attention", "pill pill-amber"
+    return "Normal", "pill pill-green"
+
+
+def show_email_detail(email):
+    intel = email.intelligence
+
+    st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
+    st.markdown(f"### {email.subject or 'No subject'}")
+    st.caption(f"From: {email.sender}  ·  {email.received_at}")
+    st.divider()
+
+    if not intel:
+        st.info("This email has not been analyzed yet.")
+        if st.button("Analyze this email", type="primary", key=f"analyze_{email.id}"):
+            with st.spinner("Analyzing email..."):
+                try:
+                    with db_session() as db:
+                        process_email(session=db, email_id=email.id)
+                        db.commit()
+                    st.success("Analysis completed.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Analysis failed: {type(exc).__name__}")
+        st.markdown("**Original email**")
+        st.write(email.body_text or "No readable email body.")
+        st.markdown("</div>", unsafe_allow_html=True)
+        return
+
+    score = intel.priority_score if intel.priority_score is not None else "N/A"
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Priority score", score)
+    c2.metric("Urgency", intel.urgency.title())
+    c3.metric("Business impact", intel.business_impact.title())
+
+    st.markdown("#### AI summary")
+    st.write(intel.summary)
+
+    st.markdown("#### Classification")
+    a, b, c = st.columns(3)
+    a.write(f"**Category**  \n{intel.category}")
+    b.write(f"**Sender type**  \n{intel.sender_type}")
+    c.write(f"**Department**  \n{intel.department}")
+
+    st.markdown("#### Why this matters")
+    st.write(intel.priority_reason)
+
+    st.markdown("#### Key points")
+    for point in intel.key_points or []:
+        st.markdown(f"- {point}")
+
+    if intel.deadlines:
+        st.markdown("#### Deadlines")
+        for item in intel.deadlines:
+            st.write(item)
+
+    if intel.entities:
+        st.markdown("#### Extracted entities")
+        for item in intel.entities:
+            st.write(item)
+
+    st.markdown("#### Suggested actions")
+    actions = email.action_items or []
+
+    if not actions:
+        st.caption("No action items were extracted.")
+    for action in actions:
+        with st.container(border=True):
+            st.write(action.description)
+            st.caption(
+                f"Owner: {action.owner_role or 'Unassigned'} · "
+                f"Deadline: {action.deadline or 'Not specified'} · "
+                f"Status: {action.approval_status.title()}"
+            )
+
+            if action.approval_status == "pending":
+                edited = st.text_area(
+                    "Edit suggested action before review",
+                    value=action.description,
+                    key=f"edit_{action.id}",
+                    height=90,
+                )
+                note = st.text_input(
+                    "Review note (optional)",
+                    key=f"note_{action.id}",
+                )
+                x, y = st.columns(2)
+
+                if x.button("Approve action", key=f"approve_{action.id}", type="primary"):
+                    try:
+                        with db_session() as db:
+                            if edited.strip() and edited.strip() != action.description:
+                                edit_action(
+                                    session=db,
+                                    action_id=action.id,
+                                    new_description=edited.strip(),
+                                )
+                            approve_action(
+                                session=db,
+                                action_id=action.id,
+                                review_note=note or None,
+                            )
+                            db.commit()
+                        st.success("Action approved.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not approve action: {type(exc).__name__}")
+
+                if y.button("Reject action", key=f"reject_{action.id}"):
+                    try:
+                        with db_session() as db:
+                            reject_action(
+                                session=db,
+                                action_id=action.id,
+                                review_note=note or None,
+                            )
+                            db.commit()
+                        st.success("Action rejected.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not reject action: {type(exc).__name__}")
+
+    with st.expander("View original email"):
+        st.write(email.body_text or "No readable email body.")
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def connect_screen():
+    st.markdown("""
+    <div class="hero">
+        <div class="eyebrow">BUSINESS EMAIL INTELLIGENCE</div>
+        <h1>Your inbox deserves a second brain.</h1>
+        <p>
+            Wingmate organizes business email, identifies what needs attention,
+            extracts important details, and helps you review the next steps.
+            Your decisions stay yours.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    left, right = st.columns([1.15, .85], gap="large")
 
     with left:
-        st.markdown(
-            """
-            <div class="brand-panel">
-                <div class="brand">
-                    <span class="brand-mark">W</span> wingmate
-                </div>
-
-                <div class="brand-message">
-                    <span class="eyebrow">
-                        BUSINESS EMAIL INTELLIGENCE
-                    </span>
-                    <h1>Your inbox,<br>with a clearer<br>
-                    <span>perspective.</span></h1>
-                    <p>
-                        Understand what matters, identify what needs
-                        attention, and keep important decisions in
-                        your hands.
-                    </p>
-                </div>
-
-                <div class="brand-footer">
-                    Intelligence for your everyday workflow.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown("### One connected inbox. A clearer workday.")
+        st.markdown("""
+        - **Understand priority:** Find urgent and business-critical emails.
+        - **See the context:** Read summaries, key points, and deadlines.
+        - **Catch next steps:** Review extracted action items.
+        - **Stay in control:** Approve or reject every suggested action.
+        """)
+        st.markdown("<br>", unsafe_allow_html=True)
+        start_google_connection()
 
     with right:
-        st.markdown(
-            """
-            <div class="login-heading">
-                <span class="eyebrow">YOUR WORKSPACE</span>
-                <h2>Welcome back</h2>
-                <p>
-                    Sign in to access your email intelligence workspace.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.markdown("""
+        <div class="detail-panel">
+            <div class="eyebrow">HOW WINGMATE WORKS</div>
+            <h3>01 · Connect</h3>
+            <p class="muted">Authorize the Gmail account you want Wingmate to organize.</p>
+            <hr>
+            <h3>02 · Understand</h3>
+            <p class="muted">Emails are synchronized, classified, and enriched with useful intelligence.</p>
+            <hr>
+            <h3>03 · Take control</h3>
+            <p class="muted">Review suggested actions and decide what happens next.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+
+def dashboard(account):
+    account_id = account.id
+    total, analyzed, pending, urgent = get_counts(account_id)
+
+    st.markdown(
+        f'<div class="eyebrow">YOUR WORKSPACE</div><h1>Good to see you.</h1>'
+        f'<p style="color:#929bad">Here is what is happening in {account.email_address}.</p>',
+        unsafe_allow_html=True,
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total emails", total)
+    c2.metric("Analyzed", analyzed, f"{total - analyzed} awaiting analysis")
+    c3.metric("High urgency", urgent)
+    c4.metric("Pending actions", pending)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    left, right = st.columns([1.35, .65], gap="large")
+
+    with left:
+        st.markdown("### Priority inbox")
+        emails = get_emails(account_id)
+        emails = sorted(
+            emails,
+            key=lambda e: (
+                e.intelligence.priority_score
+                if e.intelligence and e.intelligence.priority_score is not None
+                else -1
+            ),
+            reverse=True,
+        )[:8]
+
+        if not emails:
+            st.info("Your inbox is empty. Synchronize Gmail to get started.")
+        for email in emails:
+            label, css = priority_label(email)
+            score = (
+                email.intelligence.priority_score
+                if email.intelligence else "—"
+            )
+            st.markdown(
+                f'<div class="email-card"><span class="{css}">{label}</span>'
+                f'<div class="email-subject">{email.subject or "No subject"}</div>'
+                f'<div class="email-meta">{email.sender} · Priority {score}</div></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("Open email", key=f"dash_{email.id}"):
+                st.session_state["selected_email_id"] = str(email.id)
+                st.session_state["active_page"] = "Inbox"
+                st.rerun()
+
+    with right:
+        st.markdown("### Workspace activity")
+        st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
+        st.write("**Connected account**")
+        st.write(account.email_address)
+        st.write("**Connection status**")
+        st.write(account.connection_status.title())
+        st.write("**Last synchronized**")
+        st.write(str(account.last_synced_at or "Not synchronized yet"))
+        st.divider()
+        if st.button("Synchronize inbox", type="primary", use_container_width=True):
+            run_sync(account_id)
+            st.rerun()
+        if st.button("Analyze unprocessed emails", use_container_width=True):
+            analyze_pending(account_id)
+            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+
+def inbox_page(account):
+    st.markdown('<div class="eyebrow">EMAIL MANAGEMENT</div><h1>Your inbox</h1>', unsafe_allow_html=True)
+
+    controls = st.columns([1.5, 1, 1, .8])
+    search_text = controls[0].text_input("Search emails", placeholder="Sender, subject, or content")
+    category = controls[1].selectbox(
+        "Category",
+        ["All", "client", "candidate", "promotion", "meeting", "important", "other"],
+    )
+    urgency = controls[2].selectbox(
+        "Urgency",
+        ["All", "critical", "high", "medium", "low"],
+    )
+
+    if controls[3].button("Sync now", type="primary", use_container_width=True):
+        run_sync(account.id)
+        st.rerun()
+
+    emails = get_emails(account.id, category, urgency, search_text)
+
+    left, right = st.columns([.95, 1.35], gap="large")
+
+    with left:
+        st.caption(f"{len(emails)} emails")
+        if not emails:
+            st.info("No emails match these filters.")
+        for email in emails:
+            label, css = priority_label(email)
+            score = email.intelligence.priority_score if email.intelligence else "—"
+            st.markdown(
+                f'<div class="email-card"><span class="{css}">{label}</span>'
+                f'<div class="email-subject">{email.subject or "No subject"}</div>'
+                f'<div class="email-meta">{email.sender}</div>'
+                f'<div class="email-meta">{email.received_at} · Score: {score}</div></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("View details", key=f"open_{email.id}", use_container_width=True):
+                st.session_state["selected_email_id"] = str(email.id)
+                st.rerun()
+
+    with right:
+        selected_id = st.session_state.get("selected_email_id")
+        selected = next(
+            (e for e in emails if str(e.id) == str(selected_id)),
+            None,
+        )
+        if selected is None and emails:
+            selected = emails[0]
+        if selected:
+            show_email_detail(selected)
+        else:
+            st.markdown('<div class="detail-panel">Select an email to inspect its intelligence.</div>', unsafe_allow_html=True)
+
+
+def actions_page(account):
+    st.markdown('<div class="eyebrow">HUMAN REVIEW</div><h1>Action review</h1>', unsafe_allow_html=True)
+    st.write("Review the next steps Wingmate extracts. Nothing is executed automatically.")
+
+    with db_session() as db:
+        actions = list(
+            db.scalars(
+                select(EmailAction)
+                .join(Email, Email.id == EmailAction.email_id)
+                .options(selectinload(EmailAction.email))
+                .where(Email.email_account_id == account.id)
+                .order_by(EmailAction.created_at.desc())
+            ).all()
         )
 
-        with st.form("wingmate_login"):
-            username = st.text_input(
-                "Username",
-                placeholder="Enter your username",
+    filter_status = st.segmented_control(
+        "Review status",
+        ["All", "pending", "approved", "rejected"],
+        default="pending",
+    )
+
+    if filter_status != "All":
+        actions = [a for a in actions if a.approval_status == filter_status]
+
+    st.caption(f"{len(actions)} action items")
+
+    if not actions:
+        st.info("No action items in this view.")
+        return
+
+    for action in actions:
+        with st.container(border=True):
+            email = action.email
+            st.markdown(f"**{action.description}**")
+            st.caption(
+                f"From: {email.sender if email else 'Unknown'} · "
+                f"Email: {email.subject if email else 'Unavailable'}"
             )
+            a, b, c = st.columns(3)
+            a.write(f"**Owner**  \n{action.owner_role or 'Unassigned'}")
+            b.write(f"**Deadline**  \n{action.deadline or 'Not specified'}")
+            c.write(f"**Status**  \n{action.approval_status.title()}")
 
-            password = st.text_input(
-                "Password",
-                type="password",
-                placeholder="Enter your password",
-            )
-
-            submitted = st.form_submit_button("Sign in")
-
-        if submitted:
-            if not username.strip() or not password:
-                st.error("Enter your username and password.")
-
-            else:
-                blocked_seconds = get_login_block_seconds(LOGIN_KEY)
-
-                if blocked_seconds:
-                    st.error(
-                        f"Too many failed attempts. Try again in "
-                        f"{blocked_seconds} seconds."
-                    )
-                else:
+            if action.approval_status == "pending":
+                note = st.text_input(
+                    "Review note",
+                    key=f"action_note_{action.id}",
+                )
+                x, y = st.columns(2)
+                if x.button("Approve", key=f"action_approve_{action.id}", type="primary"):
                     try:
-                        token = authenticate_admin(
-                            username=username.strip(),
-                            password=password,
-                        )
-
-                        reset_login_attempts(LOGIN_KEY)
-                        st.session_state.wingmate_token = token
-                        st.session_state.wingmate_authenticated = True
+                        with db_session() as db:
+                            approve_action(db, action.id, note or None)
+                            db.commit()
+                        st.success("Approved.")
                         st.rerun()
+                    except Exception as exc:
+                        st.error(f"Approval failed: {type(exc).__name__}")
+                if y.button("Reject", key=f"action_reject_{action.id}"):
+                    try:
+                        with db_session() as db:
+                            reject_action(db, action.id, note or None)
+                            db.commit()
+                        st.success("Rejected.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Rejection failed: {type(exc).__name__}")
 
-                    except InvalidAdminCredentialsError:
-                        record_failed_login(LOGIN_KEY)
-                        st.error("Invalid username or password.")
 
-        st.markdown(
-            """
-            <div class="security-note">
-                ● Secure access to your private workspace
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+def settings_page(account):
+    st.markdown('<div class="eyebrow">ACCOUNT</div><h1>Settings</h1>', unsafe_allow_html=True)
+    st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
+    st.markdown("### Connected Gmail account")
+    st.write(account.email_address)
+    st.write(f"Status: {account.connection_status.title()}")
+    st.write(f"Last sync: {account.last_synced_at or 'Never'}")
+    st.caption("Wingmate uses Gmail read access to retrieve and analyze your messages.")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.warning("Disconnecting here only ends this browser workspace session. It does not revoke Google access.")
+    if st.button("Sign out of this workspace"):
+        st.session_state.pop("wingmate_account_id", None)
+        st.session_state.pop("wingmate_email", None)
+        st.session_state.pop("selected_email_id", None)
+        st.rerun()
+
+
+# Handle an OAuth return before rendering the main application.
+handle_google_callback()
+
+account = get_account()
+
+if account is None:
+    st.markdown(
+        '<div class="wm-brand"><span class="wm-mark">W</span>wingmate</div>',
+        unsafe_allow_html=True,
+    )
+    connect_screen()
+    st.stop()
+
+with st.sidebar:
+    st.markdown(
+        '<div class="wm-brand"><span class="wm-mark">W</span>wingmate</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption("BUSINESS EMAIL INTELLIGENCE")
+    st.divider()
+
+    page = st.radio(
+        "Workspace",
+        ["Overview", "Inbox", "Action review", "Settings"],
+        label_visibility="collapsed",
+        key="wingmate_navigation",
+    )
+
+    st.divider()
+    st.markdown("**Connected account**")
+    st.caption(account.email_address)
+    st.caption(f"Status: {account.connection_status}")
+    st.divider()
+    if st.button("Synchronize Gmail", use_container_width=True):
+        run_sync(account.id)
+        st.rerun()
+    if st.button("Analyze new emails", use_container_width=True):
+        analyze_pending(account.id)
+        st.rerun()
+
+    st.divider()
+    st.caption("Your inbox. Better understood.")
+
+if page == "Overview":
+    dashboard(account)
+elif page == "Inbox":
+    inbox_page(account)
+elif page == "Action review":
+    actions_page(account)
+elif page == "Settings":
+    settings_page(account)
