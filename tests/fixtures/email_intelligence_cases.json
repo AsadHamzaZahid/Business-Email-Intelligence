@@ -1,0 +1,98 @@
+[
+  {
+    "case_id": "client_proposal_001",
+    "description": "Prospective client requests an e-commerce website proposal.",
+    "email": "Subject: Website redesign proposal\nFrom: maya@northstar-client.com\n\nHello,\n\nWe are interested in hiring your company to redesign our e-commerce website. Could you please send us a project proposal by Friday, December 25, 2026?\n\nWe would also like to arrange a discussion about the project scope and estimated budget.\n\nRegards,\nMaya",
+    "expected": {
+      "category": "client",
+      "sender_type": "client",
+      "department": "sales",
+      "urgency": "medium",
+      "business_impact": "medium",
+      "expected_action_count": 2,
+      "expected_deadlines": [
+        "2026-12-25"
+      ],
+      "date_entities_allowed": false
+    }
+  },
+  {
+    "case_id": "candidate_application_001",
+    "description": "Candidate submits a CV and requests an interview.",
+    "email": "Subject: Application for Python Developer Position\nFrom: ali@example.com\n\nHello Hiring Team,\n\nI am applying for the Python Developer position. I have attached my CV for your consideration. I would appreciate the opportunity to discuss my experience in an interview.\n\nRegards,\nAli",
+    "expected": {
+      "category": "candidate",
+      "sender_type": "candidate",
+      "department": "hr",
+      "urgency": "low",
+      "business_impact": "low",
+      "expected_action_count": 1,
+      "expected_deadlines": [],
+      "date_entities_allowed": false
+    }
+  },
+  {
+    "case_id": "vendor_invoice_001",
+    "description": "Vendor follows up on an overdue invoice and requests immediate payment.",
+    "email": "Subject: Overdue Invoice Payment Required\nFrom: accounts@supplier.example\n\nHello Accounts Team,\n\nInvoice INV-204 has been overdue since December 15, 2026. The outstanding amount is still unpaid. Please arrange payment today and confirm once the transaction has been processed.\n\nRegards,\nSupplier Accounts",
+    "expected": {
+      "category": "other",
+      "sender_type": "vendor",
+      "department": "finance",
+      "urgency": "high",
+      "business_impact": "low",
+      "expected_action_count": 1,
+      "expected_deadlines": [
+        "2026-12-20"
+      ],
+      "date_entities_allowed": false
+    }
+  },
+  {
+    "case_id": "production_outage_001",
+    "description": "Technical team reports a production application outage affecting customers.",
+    "email": "Subject: CRITICAL: Production Checkout Outage\nFrom: engineer@company.example\n\nTeam,\n\nThe production checkout application is currently unavailable. Customers are unable to complete purchases, and all checkout requests are failing. This is a major production incident requiring immediate technical investigation and restoration.\n\nRegards,\nEngineering Team",
+    "expected": {
+      "category": "internal",
+      "sender_type": "employee",
+      "department": "technical",
+      "urgency": "critical",
+      "business_impact": "high",
+      "expected_action_count": 1,
+      "expected_deadlines": [],
+      "date_entities_allowed": false
+    }
+  },
+  {
+    "case_id": "marketing_promotion_001",
+    "description": "Unsolicited marketing newsletter promoting a software discount.",
+    "email": "Subject: Limited-Time Software Discount\nFrom: newsletter@marketing.example\n\nHello,\n\nDiscover our latest productivity software. Subscribe today and receive 30 percent off your first purchase. Visit our website to explore the offer.\n\nUnsubscribe anytime.\n\nMarketing Team",
+    "expected": {
+      "category": "promotion",
+      "sender_type": "unknown",
+      "department": "other",
+      "urgency": "low",
+      "business_impact": "low",
+      "expected_action_count": 0,
+      "expected_deadlines": [],
+      "date_entities_allowed": false
+    }
+  },
+  {
+    "case_id": "delivery_delay_001",
+    "description": "Operations team reports a client delivery delay requiring immediate coordination.",
+    "email": "Subject: Urgent: Client Delivery Delayed\nFrom: operations@company.example\n\nHello Team,\n\nThe shipment for our client has been delayed and will not arrive as scheduled today. Please coordinate with the logistics provider immediately and arrange an updated delivery plan. The client needs an update today.\n\nRegards,\nOperations Team",
+    "expected": {
+      "category": "internal",
+      "sender_type": "employee",
+      "department": "operations",
+      "urgency": "high",
+      "business_impact": "medium",
+      "expected_action_count": 2,
+      "expected_deadlines": [
+        "2026-12-20"
+      ],
+      "date_entities_allowed": false
+    }
+  }
+]

@@ -1,0 +1,15 @@
+﻿from backend.models.email_account import EmailAccount
+from backend.models.email_thread import EmailThread
+from backend.models.email import Email
+from backend.models.oauth_credential import OAuthCredential
+from backend.models.email_action import EmailAction
+from backend.models.email_intelligence import EmailIntelligence
+
+__all__ = [
+    "EmailAccount",
+    "EmailThread",
+    "Email",
+    "OAuthCredential",
+    "EmailAction",
+    "EmailIntelligence",
+]
