@@ -1,0 +1,86 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#10131c">
+    <title>Wingmate | Business Email Intelligence</title>
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+    <main class="auth-layout">
+        <section class="brand-panel">
+            <div class="brand">
+                <div class="brand-mark">W</div>
+                <span>wingmate</span>
+            </div>
+
+            <div class="brand-message">
+                <span class="eyebrow">BUSINESS EMAIL INTELLIGENCE</span>
+                <h1>Your inbox,<br>with a clearer<br><span>perspective.</span></h1>
+                <p>Understand what matters, identify what needs attention, and keep important decisions in your hands.</p>
+            </div>
+
+            <div class="brand-footer">Intelligence for your everyday workflow.</div>
+        </section>
+
+        <section class="login-panel">
+            <div class="login-card">
+                <div class="mobile-brand brand">
+                    <div class="brand-mark">W</div>
+                    <span>wingmate</span>
+                </div>
+
+                <div class="login-heading">
+                    <span class="eyebrow">YOUR WORKSPACE</span>
+                    <h2>Welcome back</h2>
+                    <p>Sign in to access your email intelligence workspace.</p>
+                </div>
+
+                <form id="login-form">
+                    <label for="username">Username</label>
+                    <input
+                        id="username"
+                        name="username"
+                        type="text"
+                        autocomplete="username"
+                        placeholder="Enter your username"
+                        required
+                    >
+
+                    <label for="password">Password</label>
+                    <input
+                        id="password"
+                        name="password"
+                        type="password"
+                        autocomplete="current-password"
+                        placeholder="Enter your password"
+                        required
+                    >
+
+                    <p id="login-error" class="form-message" role="alert"></p>
+
+                    <button id="login-button" type="submit">
+                        <span class="button-text">Sign in</span>
+                        <span class="button-arrow">→</span>
+                    </button>
+                </form>
+
+                <p class="security-note">
+                    <span class="security-dot"></span>
+                    Secure access to your private workspace
+                </p>
+            </div>
+
+            <footer class="login-footer">
+                Wingmate <span>·</span> Business Email Intelligence
+            </footer>
+        </section>
+    </main>
+
+    <script>
+        window.WINGMATE_API_URL = "http://127.0.0.1:8000";
+    </script>
+    <script type="module" src="./app.js"></script>
+</body>
+</html>

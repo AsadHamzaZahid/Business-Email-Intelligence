@@ -1,0 +1,261 @@
+﻿:root {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #edf0f7;
+    background: #10131c;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    --background: #10131c;
+    --panel: #171b27;
+    --muted: #9299aa;
+    --accent: #a99aff;
+    --border: rgba(255,255,255,.09);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+}
+
+button, input {
+    font: inherit;
+}
+
+.auth-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 100vh;
+}
+
+.brand-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 52px 9%;
+    background:
+        radial-gradient(ellipse at 15% 85%, rgba(119, 96, 211, .19), transparent 48%),
+        linear-gradient(145deg, #1a1d2b, #11141e 70%);
+    border-right: 1px solid var(--border);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -.7px;
+}
+
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    color: #171326;
+    background: var(--accent);
+    font-weight: 800;
+}
+
+.brand-message {
+    max-width: 540px;
+    margin: auto 0;
+    padding: 70px 0;
+}
+
+.eyebrow {
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+}
+
+.brand-message h1 {
+    margin: 22px 0;
+    font-size: clamp(42px, 5.2vw, 70px);
+    line-height: 1.08;
+    letter-spacing: -3px;
+}
+
+.brand-message h1 span {
+    color: var(--accent);
+}
+
+.brand-message p {
+    max-width: 410px;
+    color: #a8adbc;
+    font-size: 15px;
+    line-height: 1.8;
+}
+
+.brand-footer, .login-footer {
+    color: #737b8d;
+    font-size: 12px;
+}
+
+.login-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 48px 24px 25px;
+    background: var(--background);
+}
+
+.login-card {
+    width: 100%;
+    max-width: 390px;
+}
+
+.mobile-brand {
+    display: none;
+    margin-bottom: 55px;
+}
+
+.login-heading {
+    margin-bottom: 35px;
+}
+
+.login-heading h2 {
+    margin: 13px 0 8px;
+    font-size: 32px;
+    letter-spacing: -1.2px;
+}
+
+.login-heading p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+form {
+    display: flex;
+    flex-direction: column;
+}
+
+form label {
+    margin: 0 0 9px;
+    color: #dce0eb;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+form input {
+    width: 100%;
+    height: 49px;
+    margin-bottom: 23px;
+    padding: 0 15px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    outline: none;
+    color: #edf0f7;
+    background: #181c29;
+    transition: border-color .2s, box-shadow .2s;
+}
+
+form input::placeholder {
+    color: #687084;
+}
+
+form input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(169,154,255,.1);
+}
+
+form button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    height: 50px;
+    margin-top: 8px;
+    border: 0;
+    border-radius: 9px;
+    color: #171326;
+    background: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .2s, transform .2s;
+}
+
+form button:hover {
+    background: #b9adff;
+    transform: translateY(-1px);
+}
+
+form button:disabled {
+    opacity: .65;
+    cursor: wait;
+    transform: none;
+}
+
+.button-arrow {
+    position: absolute;
+    right: 17px;
+    font-size: 19px;
+}
+
+.form-message {
+    min-height: 18px;
+    margin: -8px 0 7px;
+    color: #ff8e9b;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.security-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    margin-top: 28px;
+    color: #81899a;
+    font-size: 11px;
+}
+
+.security-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #78c9a0;
+}
+
+.login-footer {
+    margin-top: auto;
+    padding-top: 55px;
+}
+
+.login-footer span {
+    padding: 0 6px;
+    color: #50596c;
+}
+
+@media (max-width: 760px) {
+    .auth-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .brand-panel {
+        display: none;
+    }
+
+    .login-panel {
+        min-height: 100vh;
+        padding: 35px 25px 20px;
+    }
+
+    .mobile-brand {
+        display: flex;
+    }
+
+    .login-footer {
+        padding-top: 45px;
+    }
+}
