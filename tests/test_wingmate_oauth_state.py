@@ -90,3 +90,13 @@ def test_oauth_state_uses_real_fernet_encryption():
 def test_oauth_state_rejects_real_invalid_fernet_token():
     with pytest.raises(ValueError, match="Invalid or expired"):
         google_oauth.read_oauth_state("not-a-valid-fernet-token")
+
+
+def test_generated_code_verifier_is_valid_for_pkce():
+    verifier = google_oauth.generate_code_verifier()
+
+    assert 43 <= len(verifier) <= 128
+    assert all(
+        char.isalnum() or char in "-._~"
+        for char in verifier
+    )

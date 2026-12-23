@@ -1,4 +1,5 @@
 import json
+import secrets
 import time
 
 from google_auth_oauthlib.flow import Flow
@@ -12,6 +13,10 @@ GMAIL_SCOPES = [
 ]
 
 OAUTH_STATE_TTL_SECONDS = 600
+
+
+def generate_code_verifier() -> str:
+    return secrets.token_urlsafe(64)
 
 
 def create_oauth_state(code_verifier: str) -> str:
@@ -82,8 +87,9 @@ def create_google_flow(
 
 
 def create_authorization_url():
-    flow = create_google_flow(autogenerate_code_verifier=True)
-    state = create_oauth_state(flow.code_verifier)
+    code_verifier = generate_code_verifier()
+    flow = create_google_flow(code_verifier=code_verifier)
+    state = create_oauth_state(code_verifier)
 
     authorization_url, _ = flow.authorization_url(
         state=state,
@@ -92,4 +98,4 @@ def create_authorization_url():
         prompt="consent",
     )
 
-    return authorization_url, state, flow.code_verifier
+    return authorization_url, state, code_verifier

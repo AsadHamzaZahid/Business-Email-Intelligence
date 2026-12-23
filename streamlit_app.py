@@ -19,7 +19,7 @@ from googleapiclient.discovery import build
 from backend.core.config import settings
 from backend.database.connection import SessionLocal
 from backend.models import EmailAccount, Email, EmailIntelligence, EmailAction
-from backend.services.google_oauth import create_google_flow, create_oauth_state, read_oauth_state
+from backend.services.google_oauth import create_google_flow, create_oauth_state, read_oauth_state, generate_code_verifier
 from backend.services.google_account import save_google_credentials
 from backend.services.gmail_sync import sync_gmail_account
 from backend.services.email_processing_service import process_email
@@ -301,12 +301,14 @@ def start_google_connection():
         st.error("Your Google identity did not provide an email address.")
         return
 
+    code_verifier = generate_code_verifier()
+
     flow = create_google_flow(
-        autogenerate_code_verifier=True,
+        code_verifier=code_verifier,
         redirect_uri=APP_URL,
     )
 
-    state = create_oauth_state(flow.code_verifier)
+    state = create_oauth_state(code_verifier)
 
     authorization_url, _ = flow.authorization_url(
         state=state,
