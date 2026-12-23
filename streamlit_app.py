@@ -1,6 +1,6 @@
-﻿import os
+import os
 from pathlib import Path
-from uuid import UUID
+
 
 import streamlit as st
 
@@ -19,7 +19,7 @@ from googleapiclient.discovery import build
 from backend.core.config import settings
 from backend.database.connection import SessionLocal
 from backend.models import EmailAccount, Email, EmailIntelligence, EmailAction
-from backend.services.google_oauth import create_google_flow
+from backend.services.google_oauth import create_google_flow, create_oauth_state, read_oauth_state
 from backend.services.google_account import save_google_credentials
 from backend.services.gmail_sync import sync_gmail_account
 from backend.services.email_processing_service import process_email
@@ -194,11 +194,23 @@ def db_session():
 
 
 def get_account():
-    account_id = st.session_state.get("wingmate_account_id")
-    if not account_id:
+    if not getattr(st.user, "is_logged_in", False):
         return None
+
+    identity_email = getattr(st.user, "email", None)
+    if not identity_email:
+        return None
+
     with db_session() as db:
-        return db.get(EmailAccount, UUID(str(account_id)))
+        query = (
+            select(EmailAccount)
+            .where(
+                EmailAccount.provider == "gmail",
+                func.lower(EmailAccount.email_address)
+                == identity_email.strip().lower()
+            )
+        )
+        return db.scalars(query).first()
 
 
 def get_emails(account_id, category=None, urgency=None, search_text=""):
@@ -283,17 +295,28 @@ def get_counts(account_id):
 
 
 def start_google_connection():
-    flow = create_google_flow(autogenerate_code_verifier=True)
-    flow.redirect_uri = APP_URL
-    authorization_url, state = flow.authorization_url(
+    identity_email = getattr(st.user, "email", None)
+
+    if not identity_email:
+        st.error("Your Google identity did not provide an email address.")
+        return
+
+    flow = create_google_flow(
+        autogenerate_code_verifier=True,
+        redirect_uri=APP_URL,
+    )
+
+    state = create_oauth_state(flow.code_verifier)
+
+    authorization_url, _ = flow.authorization_url(
+        state=state,
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent",
     )
-    st.session_state["wingmate_oauth_state"] = state
-    st.session_state["wingmate_oauth_verifier"] = flow.code_verifier
+
     st.link_button(
-        "Continue with Google",
+        "Authorize Gmail access",
         authorization_url,
         type="primary",
         use_container_width=True,
@@ -307,30 +330,31 @@ def handle_google_callback():
     error = params.get("error")
 
     if error:
+        st.query_params.clear()
         st.error("Google authorization was cancelled or could not be completed.")
         return
 
     if not code:
         return
 
-    expected_state = st.session_state.get("wingmate_oauth_state")
-    verifier = st.session_state.get("wingmate_oauth_verifier")
+    identity_email = getattr(st.user, "email", None)
 
-    if (
-        not expected_state
-        or not verifier
-        or not returned_state
-        or returned_state != expected_state
-    ):
-        st.error("The Google authorization session expired. Please connect again.")
+    if not identity_email:
+        st.error("Please sign in with Google before connecting Gmail.")
         return
 
     try:
+        if not returned_state:
+            raise ValueError("Missing OAuth state.")
+
+        verifier = read_oauth_state(returned_state)
+
         flow = create_google_flow(
-            state=expected_state,
+            state=returned_state,
             code_verifier=verifier,
+            redirect_uri=APP_URL,
         )
-        flow.redirect_uri = APP_URL
+
         flow.fetch_token(code=code)
 
         gmail = build(
@@ -339,11 +363,20 @@ def handle_google_callback():
             credentials=flow.credentials,
             cache_discovery=False,
         )
+
         profile = gmail.users().getProfile(userId="me").execute()
         email_address = profile.get("emailAddress")
 
         if not email_address:
-            raise RuntimeError("Google did not return an email address.")
+            raise RuntimeError("Google did not return a Gmail address.")
+
+        if email_address.strip().lower() != identity_email.strip().lower():
+            st.error(
+                "The Gmail address must match the Google account "
+                "you used to sign in. Please try again with the same account."
+            )
+            st.query_params.clear()
+            return
 
         with db_session() as db:
             account = save_google_credentials(
@@ -351,18 +384,20 @@ def handle_google_callback():
                 email_address=email_address,
                 credentials=flow.credentials,
             )
+
             st.session_state["wingmate_account_id"] = str(account.id)
             st.session_state["wingmate_email"] = account.email_address
 
-        st.session_state.pop("wingmate_oauth_state", None)
-        st.session_state.pop("wingmate_oauth_verifier", None)
         st.query_params.clear()
         st.success(f"Gmail connected: {email_address}")
         st.rerun()
 
     except Exception as exc:
         st.error(f"Google connection failed: {type(exc).__name__}")
-        st.caption("Check the Google OAuth redirect URI and application secrets.")
+        st.caption(
+            "Check the Google OAuth redirect URI, application secrets, "
+            "and authorization expiry. You can try connecting again."
+        )
 
 
 def run_sync(account_id):
@@ -584,20 +619,44 @@ def connect_screen():
         - **Catch next steps:** Review extracted action items.
         - **Stay in control:** Approve or reject every suggested action.
         """)
-        st.markdown("<br>", unsafe_allow_html=True)
-        start_google_connection()
+
+        identity_email = getattr(st.user, "email", None)
+
+        if not getattr(st.user, "is_logged_in", False):
+            st.markdown("### First, sign in")
+            st.write(
+                "Use your Google account to securely identify your Wingmate workspace."
+            )
+
+            if st.button(
+                "Continue with Google",
+                type="primary",
+                use_container_width=True,
+            ):
+                st.login()
+        else:
+            st.markdown("### Step 2 ? Connect Gmail")
+            st.success(f"Signed in as {identity_email}")
+            st.write(
+                "Authorize read-only Gmail access to connect your inbox. "
+                "Use the same Google account you signed in with."
+            )
+            start_google_connection()
 
     with right:
         st.markdown("""
         <div class="detail-panel">
             <div class="eyebrow">HOW WINGMATE WORKS</div>
-            <h3>01 · Connect</h3>
-            <p class="muted">Authorize the Gmail account you want Wingmate to organize.</p>
+            <h3>01 ? Sign in</h3>
+            <p class="muted">Google securely identifies your account.</p>
             <hr>
-            <h3>02 · Understand</h3>
+            <h3>02 ? Connect Gmail</h3>
+            <p class="muted">Authorize Wingmate to read your Gmail messages.</p>
+            <hr>
+            <h3>03 ? Understand</h3>
             <p class="muted">Emails are synchronized, classified, and enriched with useful intelligence.</p>
             <hr>
-            <h3>03 · Take control</h3>
+            <h3>04 ? Take control</h3>
             <p class="muted">Review suggested actions and decide what happens next.</p>
         </div>
         """, unsafe_allow_html=True)
@@ -806,15 +865,28 @@ def settings_page(account):
     st.caption("Wingmate uses Gmail read access to retrieve and analyze your messages.")
     st.markdown("</div>", unsafe_allow_html=True)
 
-    st.warning("Disconnecting here only ends this browser workspace session. It does not revoke Google access.")
-    if st.button("Sign out of this workspace"):
+    st.warning(
+        "Signing out ends your Wingmate browser session. "
+        "It does not revoke Gmail access already granted to Wingmate."
+    )
+    if st.button("Sign out of Wingmate"):
         st.session_state.pop("wingmate_account_id", None)
         st.session_state.pop("wingmate_email", None)
         st.session_state.pop("selected_email_id", None)
-        st.rerun()
+        st.logout()
 
 
-# Handle an OAuth return before rendering the main application.
+
+# Require persistent Google identity before accessing a Wingmate workspace.
+if not getattr(st.user, "is_logged_in", False):
+    st.markdown(
+        '<div class="wm-brand"><span class="wm-mark">W</span>wingmate</div>',
+        unsafe_allow_html=True,
+    )
+    connect_screen()
+    st.stop()
+
+# Handle Gmail OAuth return after Google identity has been restored.
 handle_google_callback()
 
 account = get_account()
@@ -847,9 +919,11 @@ with st.sidebar:
     st.caption(account.email_address)
     st.caption(f"Status: {account.connection_status}")
     st.divider()
+
     if st.button("Synchronize Gmail", use_container_width=True):
         run_sync(account.id)
         st.rerun()
+
     if st.button("Analyze new emails", use_container_width=True):
         analyze_pending(account.id)
         st.rerun()
