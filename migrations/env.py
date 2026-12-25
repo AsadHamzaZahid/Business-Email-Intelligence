@@ -1,4 +1,4 @@
-﻿import os
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
 from backend.database.base import Base
+from backend.database.session import normalize_database_url
 import backend.models  # Register all SQLAlchemy models
 
 load_dotenv()
@@ -20,10 +21,12 @@ database_url = os.getenv("DATABASE_URL")
 if not database_url:
     raise RuntimeError("DATABASE_URL is missing from the environment.")
 
+normalized_url = normalize_database_url(database_url)
+
 # Escape percent signs for ConfigParser interpolation.
 config.set_main_option(
     "sqlalchemy.url",
-    database_url.replace("%", "%%"),
+    normalized_url.replace("%", "%%"),
 )
 
 target_metadata = Base.metadata

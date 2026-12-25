@@ -114,24 +114,26 @@ def parse_gmail_message(
 
 
 def normalize_email_text(text: str) -> str:
+    """Remove invisible formatting noise while preserving email structure."""
     if not text:
         return ""
 
-    # Normalize equivalent Unicode representations.
     text = unicodedata.normalize("NFKC", text)
 
-    # Remove the Unicode BOM.
-    text = text.replace("\ufeff", "")
+    # Remove BOM and invisible formatting characters.
+    for character in (
+        "\ufeff", "\u200b", "\u200c", "\u200d",
+        "\u200e", "\u200f",
+    ):
+        text = text.replace(character, "")
 
-    # Convert non-breaking spaces into ordinary spaces.
+    # Normalize non-breaking spaces and line endings.
     text = text.replace("\xa0", " ")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
 
-    # Remove zero-width formatting characters.
-    text = text.replace("\u200b", "")
-    text = text.replace("\u200e", "")
-    text = text.replace("\u200f", "")
-
-    # Collapse excessive whitespace.
-    text = re.sub(r"\s+", " ", text)
+    # Normalize horizontal whitespace without flattening paragraphs.
+    text = re.sub(r"[\t\f\v ]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
 
     return text.strip()

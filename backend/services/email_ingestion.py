@@ -7,16 +7,22 @@ from sqlalchemy.orm import Session
 from sqlalchemy import update
 
 from backend.models import Email, EmailAccount, EmailThread
+from backend.models.email_analysis_job import EmailAnalysisJob
+from backend.models.email_intelligence import EmailIntelligence
 
 
 def ingest_email(
     db: Session,
     account_id: UUID,
     parsed_email: dict,
+    analysis_priority: int = 100,
 ) -> Email:
+    """Persist an email and enqueue its first analysis in one transaction."""
+
+    if analysis_priority < 0:
+        raise ValueError("Analysis priority cannot be negative.")
 
     try:
-        # 1. Verify the connected email account exists.
         account = db.get(EmailAccount, account_id)
 
         if account is None:
@@ -28,7 +34,6 @@ def ingest_email(
         if not gmail_thread_id or not gmail_message_id:
             raise ValueError("Gmail message or thread ID is missing.")
 
-        # 2. Check whether this message already exists.
         existing_email = db.scalar(
             select(Email).where(
                 Email.email_account_id == account_id,
@@ -36,16 +41,40 @@ def ingest_email(
             )
         )
 
-        # 3. Update labels if the email already exists.
         if existing_email is not None:
             existing_email.gmail_labels = parsed_email.get(
                 "labels", []
             )
+
+            # Repair an email that predates the job system, but do not
+            # enqueue it again if it already has intelligence or a job.
+            existing_job = db.scalar(
+                select(EmailAnalysisJob).where(
+                    EmailAnalysisJob.email_id == existing_email.id
+                )
+            )
+
+            existing_intelligence = db.scalar(
+                select(EmailIntelligence).where(
+                    EmailIntelligence.email_id == existing_email.id
+                )
+            )
+
+            if (
+                existing_job is None
+                and existing_intelligence is None
+            ):
+                db.add(
+                    EmailAnalysisJob(
+                        email_id=existing_email.id,
+                        priority=analysis_priority,
+                    )
+                )
+
             db.commit()
             db.refresh(existing_email)
             return existing_email
 
-        # 4. Find or create the corresponding thread.
         thread = db.scalar(
             select(EmailThread).where(
                 EmailThread.email_account_id == account_id,
@@ -62,7 +91,6 @@ def ingest_email(
             db.add(thread)
             db.flush()
 
-        # 5. Convert Gmail milliseconds into a UTC datetime.
         internal_date = parsed_email.get("internal_date")
 
         if internal_date is None:
@@ -73,7 +101,6 @@ def ingest_email(
             tz=timezone.utc,
         )
 
-        # 6. Create the email record.
         email = Email(
             email_account_id=account_id,
             thread_id=thread.id,
@@ -88,15 +115,23 @@ def ingest_email(
         )
 
         db.add(email)
+        db.flush()
 
-        # 7. Update the thread's latest message timestamp.
         if (
             thread.last_message_at is None
             or received_at > thread.last_message_at
         ):
             thread.last_message_at = received_at
 
-        # 8. Commit the transaction.
+        # Same transaction as the email insert. There can be no committed
+        # newly ingested email without its initial analysis job.
+        db.add(
+            EmailAnalysisJob(
+                email_id=email.id,
+                priority=analysis_priority,
+            )
+        )
+
         db.commit()
         db.refresh(email)
 

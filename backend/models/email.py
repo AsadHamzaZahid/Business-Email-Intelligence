@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, JSON
 
@@ -113,6 +113,12 @@ class Email(Base):
     )
 
     intelligence: Mapped["EmailIntelligence | None"] = relationship(
+        back_populates="email",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+    analysis_job: Mapped["EmailAnalysisJob | None"] = relationship(
         back_populates="email",
         cascade="all, delete-orphan",
         uselist=False,

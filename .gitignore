@@ -50,3 +50,4 @@ token*.json
 Thumbs.db
 # Additional virtual environments
 .venv*/
+.streamlit/secrets.toml

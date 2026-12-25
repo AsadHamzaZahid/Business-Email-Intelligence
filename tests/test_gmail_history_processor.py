@@ -1,4 +1,5 @@
-﻿from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 
 from backend.services.gmail_sync import process_gmail_history_changes
 
@@ -74,6 +75,7 @@ def test_process_gmail_history_changes():
         assert call.kwargs["db"] is None
         assert call.kwargs["account_id"] == "test-account"
         assert call.kwargs["parsed_email"] == parsed_message
+        assert call.kwargs["analysis_priority"] == 100
 
     # Deleted messages must be marked without fetching.
     delete_mock.assert_called_once_with(
@@ -120,5 +122,104 @@ def test_empty_history_processor():
 
     assert result == {
         "messages_processed": 0,
+        "messages_deleted": 0,
+    }
+
+
+def test_old_unstored_history_message_is_not_imported():
+    old_date = datetime.now(timezone.utc) - timedelta(days=100)
+    old_ms = int(old_date.timestamp() * 1000)
+
+    db = MagicMock()
+    db.scalar.return_value = None
+
+    changes = {
+        "added": {"old-message"},
+        "deleted": set(),
+        "labels_added": {},
+        "labels_removed": {},
+    }
+
+    parsed = {
+        "message_id": "old-message",
+        "internal_date": str(old_ms),
+    }
+
+    with (
+        patch(
+            "backend.services.gmail_sync.fetch_gmail_message",
+            return_value={"id": "old-message"},
+        ),
+        patch(
+            "backend.services.gmail_sync.parse_gmail_message",
+            return_value=parsed,
+        ),
+        patch(
+            "backend.services.gmail_sync.ingest_email",
+        ) as ingest_mock,
+    ):
+        result = process_gmail_history_changes(
+            db=db,
+            account_id="test-account",
+            gmail=None,
+            changes=changes,
+        )
+
+    ingest_mock.assert_not_called()
+
+    assert result == {
+        "messages_processed": 0,
+        "messages_deleted": 0,
+    }
+
+
+def test_old_stored_history_message_can_still_be_updated():
+    old_date = datetime.now(timezone.utc) - timedelta(days=100)
+    old_ms = int(old_date.timestamp() * 1000)
+
+    db = MagicMock()
+    db.scalar.return_value = "existing-email-id"
+
+    changes = {
+        "added": set(),
+        "deleted": set(),
+        "labels_added": {"old-message": {"STARRED"}},
+        "labels_removed": {},
+    }
+
+    parsed = {
+        "message_id": "old-message",
+        "internal_date": str(old_ms),
+    }
+
+    with (
+        patch(
+            "backend.services.gmail_sync.fetch_gmail_message",
+            return_value={"id": "old-message"},
+        ),
+        patch(
+            "backend.services.gmail_sync.parse_gmail_message",
+            return_value=parsed,
+        ),
+        patch(
+            "backend.services.gmail_sync.ingest_email",
+        ) as ingest_mock,
+    ):
+        result = process_gmail_history_changes(
+            db=db,
+            account_id="test-account",
+            gmail=None,
+            changes=changes,
+        )
+
+    ingest_mock.assert_called_once_with(
+        db=db,
+        account_id="test-account",
+        parsed_email=parsed,
+        analysis_priority=100,
+    )
+
+    assert result == {
+        "messages_processed": 1,
         "messages_deleted": 0,
     }

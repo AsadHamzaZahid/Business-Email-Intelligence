@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from sqlalchemy import select
 
@@ -18,6 +18,7 @@ from googleapiclient.errors import HttpError
 def list_gmail_messages(
     gmail: Resource,
     max_messages: int | None = 100,
+    query: str | None = None,
 ) -> list[dict]:
     """Retrieve Gmail message references across multiple pages."""
 
@@ -28,27 +29,31 @@ def list_gmail_messages(
     page_token = None
 
     while max_messages is None or len(messages) < max_messages:
-
         remaining = (
             100
             if max_messages is None
             else min(100, max_messages - len(messages))
         )
 
-        request = gmail.users().messages().list(
-            userId="me",
-            maxResults=remaining,
-            **(
-                {"pageToken": page_token}
-                if page_token
-                else {}
-            ),
+        request_kwargs = {
+            "userId": "me",
+            "maxResults": remaining,
+        }
+
+        if page_token:
+            request_kwargs["pageToken"] = page_token
+
+        if query:
+            request_kwargs["q"] = query
+
+        response = (
+            gmail.users()
+            .messages()
+            .list(**request_kwargs)
+            .execute()
         )
 
-        response = request.execute()
-
         messages.extend(response.get("messages", []))
-
         page_token = response.get("nextPageToken")
 
         if not page_token:
@@ -146,48 +151,61 @@ def perform_full_gmail_sync(
     account_id: UUID,
     gmail: Resource,
 ) -> dict:
-    """Perform a safe initial or recovery synchronization."""
+    """Import the recent 90-day window and recover changes during scanning."""
 
-    # Capture a starting cursor before scanning the mailbox.
+    # Capture the cursor before scanning so changes during the scan
+    # can be processed afterward.
     starting_history_id = get_gmail_history_id(gmail)
 
-    # Retrieve every message reference.
+    cutoff = datetime.now(timezone.utc) - timedelta(days=90)
+
+    # Import the complete recent window, not the UI's 100-message page size.
     message_references = list_gmail_messages(
         gmail=gmail,
         max_messages=None,
+        query="newer_than:90d",
     )
 
-    remote_message_ids = {
-        reference["id"]
-        for reference in message_references
-    }
-
+    remote_message_ids = set()
     processed = 0
 
-    # Fetch and ingest the complete mailbox.
     for reference in message_references:
+        message_id = reference.get("id")
+
+        if not message_id:
+            continue
+
         raw_message = fetch_gmail_message(
             gmail=gmail,
-            message_id=reference["id"],
+            message_id=message_id,
         )
 
         parsed_email = parse_gmail_message(raw_message)
+        internal_date = parsed_email.get("internal_date")
+
+        # The Gmail search query is a broad server-side filter.
+        # Enforce the actual 90-day boundary locally as well.
+        if internal_date is not None:
+            received_at = datetime.fromtimestamp(
+                int(internal_date) / 1000,
+                tz=timezone.utc,
+            )
+
+            if received_at < cutoff:
+                continue
+
+        remote_message_ids.add(message_id)
 
         ingest_email(
             db=db,
             account_id=account_id,
             parsed_email=parsed_email,
+            analysis_priority=10,
         )
 
         processed += 1
 
-    reconciled_deletions = reconcile_gmail_mailbox(
-        db=db,
-        account_id=account_id,
-        remote_message_ids=remote_message_ids,
-    )
-
-    # Catch changes that occurred during the full scan.
+    # Process changes that occurred while the initial scan was running.
     history_result = list_gmail_history(
         gmail=gmail,
         start_history_id=starting_history_id,
@@ -205,11 +223,11 @@ def perform_full_gmail_sync(
     )
 
     return {
-        "messages_found": len(message_references),
+        "messages_found": len(remote_message_ids),
         "messages_processed": (
             processed + change_result["messages_processed"]
         ),
-        "messages_deleted": change_result["messages_deleted"] + reconciled_deletions,
+        "messages_deleted": change_result["messages_deleted"],
         "latest_history_id": history_result["latest_history_id"],
         "sync_type": "full",
     }
@@ -362,12 +380,13 @@ def process_gmail_history_changes(
     gmail: Resource,
     changes: dict,
 ) -> dict:
-    """Apply Gmail history changes to the local database."""
+    """Apply Gmail history changes without importing old, unstored messages."""
 
     deleted_count = 0
     processed_count = 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=90)
 
-    # 1. Process deletions without fetching deleted messages.
+    # Process deletions without fetching deleted messages.
     for message_id in changes["deleted"]:
         deleted = mark_email_deleted(
             db=db,
@@ -378,19 +397,15 @@ def process_gmail_history_changes(
         if deleted:
             deleted_count += 1
 
-    # 2. Combine new and label-changed messages.
-    # This prevents fetching the same message twice.
     changed_message_ids = (
         changes["added"]
         | set(changes["labels_added"])
         | set(changes["labels_removed"])
     )
 
-    # If a message was deleted in this history batch,
-    # deletion takes precedence over fetching it.
+    # Deletion takes precedence over fetching.
     changed_message_ids -= changes["deleted"]
 
-    # 3. Fetch and process each remaining message.
     for message_id in changed_message_ids:
         raw_message = fetch_gmail_message(
             gmail=gmail,
@@ -398,11 +413,32 @@ def process_gmail_history_changes(
         )
 
         parsed_email = parse_gmail_message(raw_message)
+        internal_date = parsed_email.get("internal_date")
+
+        if internal_date is not None:
+            received_at = datetime.fromtimestamp(
+                int(internal_date) / 1000,
+                tz=timezone.utc,
+            )
+
+            if received_at < cutoff:
+                # A label change to an old, unimported message should not
+                # silently pull it into the normal inbox.
+                existing_email = db.scalar(
+                    select(Email.id).where(
+                        Email.email_account_id == account_id,
+                        Email.gmail_message_id == message_id,
+                    )
+                )
+
+                if existing_email is None:
+                    continue
 
         ingest_email(
             db=db,
             account_id=account_id,
             parsed_email=parsed_email,
+            analysis_priority=100,
         )
 
         processed_count += 1
@@ -417,14 +453,20 @@ def reconcile_gmail_mailbox(
     db: Session,
     account_id: UUID,
     remote_message_ids: set[str],
+    received_after: datetime | None = None,
 ) -> int:
-    """Mark locally stored messages missing from Gmail as deleted."""
+    """Mark missing local messages deleted, optionally within a date window."""
+
+    conditions = [
+        Email.email_account_id == account_id,
+        Email.is_deleted.is_(False),
+    ]
+
+    if received_after is not None:
+        conditions.append(Email.received_at >= received_after)
 
     local_emails = db.scalars(
-        select(Email).where(
-            Email.email_account_id == account_id,
-            Email.is_deleted.is_(False),
-        )
+        select(Email).where(*conditions)
     ).all()
 
     deleted_count = 0

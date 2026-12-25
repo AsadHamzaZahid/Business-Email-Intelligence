@@ -1,6 +1,11 @@
 import os
+import time
+from uuid import UUID
 from pathlib import Path
+from dotenv import load_dotenv
 
+
+load_dotenv()
 
 import streamlit as st
 
@@ -12,8 +17,8 @@ try:
 except Exception:
     pass
 
-from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select, func, or_
+from sqlalchemy.orm import selectinload, load_only, joinedload
 from googleapiclient.discovery import build
 
 from backend.core.config import settings
@@ -192,8 +197,61 @@ footer { visibility: hidden; }
 def db_session():
     return SessionLocal()
 
+def _workspace_cache():
+    cache = st.session_state.get("_wingmate_workspace_cache")
+    if not isinstance(cache, dict):
+        cache = {
+            "emails": {},
+            "priority": {},
+            "details": {},
+        }
+        st.session_state["_wingmate_workspace_cache"] = cache
+    return cache
+
+
+def _workspace_cache_get(bucket, key, ttl=45):
+    cache = _workspace_cache()[bucket]
+    entry = cache.get(key)
+    if not entry:
+        return None, False
+
+    if time.monotonic() >= entry["expires_at"]:
+        cache.pop(key, None)
+        return None, False
+
+    return entry["value"], True
+
+
+def _workspace_cache_set(bucket, key, value, ttl=45):
+    _workspace_cache()[bucket][key] = {
+        "value": value,
+        "expires_at": time.monotonic() + ttl,
+    }
+    return value
+
+
+def clear_workspace_caches(account_id=None, clear_account=False):
+    cache = _workspace_cache()
+
+    if account_id is None:
+        for bucket in cache.values():
+            bucket.clear()
+    else:
+        account_key = str(account_id)
+        for bucket in cache.values():
+            for key in list(bucket):
+                if isinstance(key, tuple) and key[0] == account_key:
+                    bucket.pop(key, None)
+
+    if clear_account:
+        st.session_state.pop("_wingmate_account_cache", None)
+
+
+
 
 def get_account():
+    started = time.perf_counter()
+
     if not getattr(st.user, "is_logged_in", False):
         return None
 
@@ -201,56 +259,303 @@ def get_account():
     if not identity_email:
         return None
 
+    identity_key = identity_email.strip().lower()
+    account_cache = st.session_state.get("_wingmate_account_cache", {})
+    entry = account_cache.get(identity_key)
+
+    if entry and time.monotonic() < entry["expires_at"]:
+        print(
+            f"[PERF] get_account: CACHE HIT, "
+            f"total={time.perf_counter() - started:.3f}s",
+            flush=True,
+        )
+        return entry["value"]
+
     with db_session() as db:
         query = (
             select(EmailAccount)
             .where(
                 EmailAccount.provider == "gmail",
-                func.lower(EmailAccount.email_address)
-                == identity_email.strip().lower()
+                func.lower(EmailAccount.email_address) == identity_key,
             )
         )
-        return db.scalars(query).first()
+        account = db.scalars(query).first()
+
+    if account is not None:
+        account_cache[identity_key] = {
+            "value": account,
+            "expires_at": time.monotonic() + 45,
+        }
+        st.session_state["_wingmate_account_cache"] = account_cache
+
+    print(
+        f"[PERF] get_account: DB QUERY, "
+        f"total={time.perf_counter() - started:.3f}s",
+        flush=True,
+    )
+    return account
 
 
-def get_emails(account_id, category=None, urgency=None, search_text=""):
-    with db_session() as db:
-        query = (
-            select(Email)
-            .options(
-                selectinload(Email.intelligence),
-                selectinload(Email.action_items),
-            )
-            .where(
-                Email.email_account_id == account_id,
-                Email.is_deleted.is_(False),
-            )
-            .order_by(Email.received_at.desc())
+
+
+def get_emails(
+    account_id,
+    category=None,
+    urgency=None,
+    search_text="",
+    page=1,
+    page_size=30,
+):
+    started = time.perf_counter()
+
+    page = max(1, int(page))
+    page_size = max(1, min(int(page_size), 100))
+
+    account_key = str(account_id)
+    search_key = (search_text or "").strip().casefold()
+    category_key = category or "All"
+    urgency_key = urgency or "All"
+
+    cache_key = (
+        account_key,
+        category_key,
+        urgency_key,
+        search_key,
+        page,
+        page_size,
+    )
+
+    cached, hit = _workspace_cache_get("emails", cache_key)
+
+    if hit:
+        print(
+            f"[PERF] get_emails: CACHE HIT, "
+            f"page={page}, rows={len(cached)}, "
+            f"total={time.perf_counter() - started:.3f}s",
+            flush=True,
         )
-        rows = list(db.scalars(query).all())
+        return cached
+
+    query = (
+        select(Email)
+        .options(
+            load_only(
+                Email.id,
+                Email.email_account_id,
+                Email.sender,
+                Email.subject,
+                Email.received_at,
+                Email.is_deleted,
+            ),
+            selectinload(Email.intelligence),
+        )
+        .where(
+            Email.email_account_id == account_id,
+            Email.is_deleted.is_(False),
+        )
+    )
 
     if category and category != "All":
-        rows = [
-            e for e in rows
-            if e.intelligence and e.intelligence.category.lower() == category.lower()
-        ]
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.category.ilike(category)
+            )
+        )
 
     if urgency and urgency != "All":
-        rows = [
-            e for e in rows
-            if e.intelligence and e.intelligence.urgency.lower() == urgency.lower()
-        ]
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.urgency.ilike(urgency)
+            )
+        )
 
-    if search_text:
-        term = search_text.lower()
-        rows = [
-            e for e in rows
-            if term in (e.sender or "").lower()
-            or term in (e.subject or "").lower()
-            or term in (e.body_text or "").lower()
-        ]
+    if search_key:
+        term = f"%{search_key}%"
+        query = query.where(
+            or_(
+                Email.sender.ilike(term),
+                Email.subject.ilike(term),
+                Email.body_text.ilike(term),
+            )
+        )
+
+    query = (
+        query
+        .order_by(Email.received_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+
+    with db_session() as db:
+        rows = list(db.scalars(query).all())
+
+    _workspace_cache_set("emails", cache_key, rows)
+
+    print(
+        f"[PERF] get_emails: DB QUERY, "
+        f"page={page}, page_size={page_size}, "
+        f"rows={len(rows)}, "
+        f"total={time.perf_counter() - started:.3f}s",
+        flush=True,
+    )
 
     return rows
+
+
+def get_email_count(account_id, category=None, urgency=None, search_text=""):
+    started = time.perf_counter()
+
+    query = (
+        select(func.count(Email.id))
+        .where(
+            Email.email_account_id == account_id,
+            Email.is_deleted.is_(False),
+        )
+    )
+
+    if category and category != "All":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.category.ilike(category)
+            )
+        )
+
+    if urgency and urgency != "All":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.urgency.ilike(urgency)
+            )
+        )
+
+    search_key = (search_text or "").strip().casefold()
+
+    if search_key:
+        term = f"%{search_key}%"
+        query = query.where(
+            or_(
+                Email.sender.ilike(term),
+                Email.subject.ilike(term),
+                Email.body_text.ilike(term),
+            )
+        )
+
+    with db_session() as db:
+        total = db.scalar(query) or 0
+
+    print(
+        f"[PERF] get_email_count: total={total}, "
+        f"query_time={time.perf_counter() - started:.3f}s",
+        flush=True,
+    )
+
+    return total
+
+
+
+
+def get_priority_emails(account_id, limit=8):
+    started = time.perf_counter()
+    cache_key = (str(account_id), limit)
+
+    cached, hit = _workspace_cache_get("priority", cache_key)
+    if hit:
+        print(
+            f"[PERF] get_priority_emails: CACHE HIT, "
+            f"total={time.perf_counter() - started:.3f}s",
+            flush=True,
+        )
+        return cached
+
+    query = (
+        select(Email)
+        .outerjoin(
+            EmailIntelligence,
+            EmailIntelligence.email_id == Email.id,
+        )
+        .options(
+            load_only(
+                Email.id,
+                Email.email_account_id,
+                Email.sender,
+                Email.subject,
+                Email.received_at,
+                Email.is_deleted,
+            ),
+            selectinload(Email.intelligence),
+        )
+        .where(
+            Email.email_account_id == account_id,
+            Email.is_deleted.is_(False),
+        )
+        .order_by(
+            EmailIntelligence.priority_score.desc().nullslast(),
+            Email.received_at.desc(),
+        )
+        .limit(limit)
+    )
+
+    with db_session() as db:
+        rows = list(db.scalars(query).all())
+
+    _workspace_cache_set("priority", cache_key, rows)
+
+    print(
+        f"[PERF] get_priority_emails: DB QUERY, "
+        f"total={time.perf_counter() - started:.3f}s, "
+        f"rows={len(rows)}",
+        flush=True,
+    )
+    return rows
+
+
+
+def get_email_detail(account_id, email_id):
+    started = time.perf_counter()
+
+    try:
+        parsed_id = UUID(str(email_id))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+    cache_key = (str(account_id), str(parsed_id))
+    cached, hit = _workspace_cache_get("details", cache_key)
+
+    if hit:
+        print(
+            f"[PERF] get_email_detail: CACHE HIT, "
+            f"total={time.perf_counter() - started:.3f}s",
+            flush=True,
+        )
+        return cached
+
+    query = (
+        select(Email)
+        .options(
+            joinedload(Email.intelligence),
+            selectinload(Email.action_items),
+        )
+        .where(
+            Email.id == parsed_id,
+            Email.email_account_id == account_id,
+            Email.is_deleted.is_(False),
+        )
+    )
+
+    with db_session() as db:
+        email = db.scalars(query).first()
+
+    if email is not None:
+        _workspace_cache_set("details", cache_key, email)
+
+    print(
+        f"[PERF] get_email_detail: DB QUERY, "
+        f"total={time.perf_counter() - started:.3f}s, "
+        f"found={email is not None}",
+        flush=True,
+    )
+    return email
+
+
 
 
 def get_counts(account_id):
@@ -357,7 +662,28 @@ def handle_google_callback():
             redirect_uri=APP_URL,
         )
 
-        flow.fetch_token(code=code)
+        previous_relax_setting = os.environ.get(
+            "OAUTHLIB_RELAX_TOKEN_SCOPE"
+        )
+        os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
+
+        try:
+            flow.fetch_token(code=code)
+        finally:
+            if previous_relax_setting is None:
+                os.environ.pop("OAUTHLIB_RELAX_TOKEN_SCOPE", None)
+            else:
+                os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = (
+                    previous_relax_setting
+                )
+
+        granted_scopes = set(flow.credentials.scopes or [])
+        required_scope = "https://www.googleapis.com/auth/gmail.readonly"
+
+        if required_scope not in granted_scopes:
+            raise RuntimeError(
+                "Google did not grant the required Gmail read-only scope."
+            )
 
         gmail = build(
             "gmail",
@@ -396,9 +722,10 @@ def handle_google_callback():
 
     except Exception as exc:
         st.error(f"Google connection failed: {type(exc).__name__}")
+        st.code(str(exc))
         st.caption(
-            "Check the Google OAuth redirect URI, application secrets, "
-            "and authorization expiry. You can try connecting again."
+            "Temporary diagnostic. Do not share tokens, authorization codes, "
+            "client secrets, or other credentials."
         )
 
 
@@ -490,6 +817,7 @@ def show_email_detail(email):
                     with db_session() as db:
                         process_email(session=db, email_id=email.id)
                         db.commit()
+                    clear_workspace_caches(email.email_account_id)
                     st.success("Analysis completed.")
                     st.rerun()
                 except Exception as exc:
@@ -573,6 +901,7 @@ def show_email_detail(email):
                                 review_note=note or None,
                             )
                             db.commit()
+                        clear_workspace_caches(email.email_account_id)
                         st.success("Action approved.")
                         st.rerun()
                     except Exception as exc:
@@ -587,6 +916,7 @@ def show_email_detail(email):
                                 review_note=note or None,
                             )
                             db.commit()
+                        clear_workspace_caches(email.email_account_id)
                         st.success("Action rejected.")
                         st.rerun()
                     except Exception as exc:
@@ -685,16 +1015,7 @@ def dashboard(account):
 
     with left:
         st.markdown("### Priority inbox")
-        emails = get_emails(account_id)
-        emails = sorted(
-            emails,
-            key=lambda e: (
-                e.intelligence.priority_score
-                if e.intelligence and e.intelligence.priority_score is not None
-                else -1
-            ),
-            reverse=True,
-        )[:8]
+        emails = get_priority_emails(account_id)
 
         if not emails:
             st.info("Your inbox is empty. Synchronize Gmail to get started.")
@@ -712,7 +1033,7 @@ def dashboard(account):
             )
             if st.button("Open email", key=f"dash_{email.id}"):
                 st.session_state["selected_email_id"] = str(email.id)
-                st.session_state["active_page"] = "Inbox"
+                st.session_state["pending_navigation"] = "Inbox"
                 st.rerun()
 
     with right:
@@ -727,22 +1048,33 @@ def dashboard(account):
         st.divider()
         if st.button("Synchronize inbox", type="primary", use_container_width=True):
             run_sync(account_id)
+            clear_workspace_caches(account_id, clear_account=True)
             st.rerun()
         if st.button("Analyze unprocessed emails", use_container_width=True):
             analyze_pending(account_id)
+            clear_workspace_caches(account_id)
             st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
 
 def inbox_page(account):
-    st.markdown('<div class="eyebrow">EMAIL MANAGEMENT</div><h1>Your inbox</h1>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="eyebrow">EMAIL MANAGEMENT</div><h1>Your inbox</h1>',
+        unsafe_allow_html=True,
+    )
 
     controls = st.columns([1.5, 1, 1, .8])
-    search_text = controls[0].text_input("Search emails", placeholder="Sender, subject, or content")
+
+    search_text = controls[0].text_input(
+        "Search emails",
+        placeholder="Sender, subject, or content",
+    )
+
     category = controls[1].selectbox(
         "Category",
         ["All", "client", "candidate", "promotion", "meeting", "important", "other"],
     )
+
     urgency = controls[2].selectbox(
         "Urgency",
         ["All", "critical", "high", "medium", "low"],
@@ -750,42 +1082,125 @@ def inbox_page(account):
 
     if controls[3].button("Sync now", type="primary", use_container_width=True):
         run_sync(account.id)
+        clear_workspace_caches(account.id, clear_account=True)
         st.rerun()
 
-    emails = get_emails(account.id, category, urgency, search_text)
+    # Reset to the first page whenever the filters change.
+    filter_signature = (
+        (search_text or "").strip().casefold(),
+        category,
+        urgency,
+    )
+
+    if st.session_state.get("_wingmate_inbox_filter_signature") != filter_signature:
+        st.session_state["_wingmate_inbox_filter_signature"] = filter_signature
+        st.session_state["_wingmate_inbox_page"] = 1
+
+    page_size = 30
+    page_number = st.session_state.get("_wingmate_inbox_page", 1)
+
+    total_emails = get_email_count(
+        account.id,
+        category,
+        urgency,
+        search_text,
+    )
+
+    total_pages = max(1, (total_emails + page_size - 1) // page_size)
+
+    if page_number > total_pages:
+        page_number = total_pages
+        st.session_state["_wingmate_inbox_page"] = page_number
+
+    emails = get_emails(
+        account.id,
+        category,
+        urgency,
+        search_text,
+        page=page_number,
+        page_size=page_size,
+    )
 
     left, right = st.columns([.95, 1.35], gap="large")
 
     with left:
-        st.caption(f"{len(emails)} emails")
+        st.caption(
+            f"{total_emails} emails ? Page {page_number} of {total_pages}"
+        )
+
+        previous_col, next_col = st.columns(2)
+
+        if previous_col.button(
+            "? Previous",
+            disabled=page_number <= 1,
+            use_container_width=True,
+        ):
+            st.session_state["_wingmate_inbox_page"] = page_number - 1
+            st.rerun()
+
+        if next_col.button(
+            "Next ?",
+            disabled=page_number >= total_pages,
+            use_container_width=True,
+        ):
+            st.session_state["_wingmate_inbox_page"] = page_number + 1
+            st.rerun()
+
         if not emails:
             st.info("No emails match these filters.")
+
         for email in emails:
             label, css = priority_label(email)
-            score = email.intelligence.priority_score if email.intelligence else "—"
+            score = (
+                email.intelligence.priority_score
+                if email.intelligence
+                else "?"
+            )
+
             st.markdown(
                 f'<div class="email-card"><span class="{css}">{label}</span>'
                 f'<div class="email-subject">{email.subject or "No subject"}</div>'
                 f'<div class="email-meta">{email.sender}</div>'
-                f'<div class="email-meta">{email.received_at} · Score: {score}</div></div>',
+                f'<div class="email-meta">{email.received_at} ? Score: {score}</div></div>',
                 unsafe_allow_html=True,
             )
-            if st.button("View details", key=f"open_{email.id}", use_container_width=True):
+
+            if st.button(
+                "View details",
+                key=f"open_{email.id}",
+                use_container_width=True,
+            ):
                 st.session_state["selected_email_id"] = str(email.id)
                 st.rerun()
 
     with right:
         selected_id = st.session_state.get("selected_email_id")
-        selected = next(
-            (e for e in emails if str(e.id) == str(selected_id)),
-            None,
-        )
+        selected = None
+
+        if selected_id:
+            selected = get_email_detail(account.id, selected_id)
+
         if selected is None and emails:
-            selected = emails[0]
+            selected = get_email_detail(account.id, emails[0].id)
+
+            if selected:
+                st.session_state["selected_email_id"] = str(selected.id)
+
         if selected:
+            render_started = time.perf_counter()
             show_email_detail(selected)
+
+            print(
+                f"[PERF] show_email_detail render: "
+                f"{time.perf_counter() - render_started:.3f}s",
+                flush=True,
+            )
         else:
-            st.markdown('<div class="detail-panel">Select an email to inspect its intelligence.</div>', unsafe_allow_html=True)
+            st.markdown(
+                '<div class="detail-panel">Select an email to inspect its intelligence.</div>',
+                unsafe_allow_html=True,
+            )
+
 
 
 def actions_page(account):
@@ -879,6 +1294,11 @@ def settings_page(account):
 
 
 
+st.write("LOGIN DIAGNOSTICS")
+st.write("is_logged_in:", bool(getattr(st.user, "is_logged_in", False)))
+st.write("email available:", bool(getattr(st.user, "email", None)))
+st.write("name available:", bool(getattr(st.user, "name", None)))
+
 # Require persistent Google identity before accessing a Wingmate workspace.
 if not getattr(st.user, "is_logged_in", False):
     st.markdown(
@@ -900,6 +1320,10 @@ if account is None:
     )
     connect_screen()
     st.stop()
+
+pending_page = st.session_state.pop("pending_navigation", None)
+if pending_page in ["Overview", "Inbox", "Action review", "Settings"]:
+    st.session_state["wingmate_navigation"] = pending_page
 
 with st.sidebar:
     st.markdown(
@@ -924,10 +1348,12 @@ with st.sidebar:
 
     if st.button("Synchronize Gmail", use_container_width=True):
         run_sync(account.id)
+        clear_workspace_caches(account.id, clear_account=True)
         st.rerun()
 
     if st.button("Analyze new emails", use_container_width=True):
         analyze_pending(account.id)
+        clear_workspace_caches(account.id)
         st.rerun()
 
     st.divider()
