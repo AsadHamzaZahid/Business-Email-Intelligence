@@ -231,8 +231,43 @@ def test_analyze_email_database_failure_rolls_back(api_client, monkeypatch):
     from backend.models.email_action import EmailAction
     from backend.models.email_intelligence import EmailIntelligence
 
+    from unittest.mock import Mock
+    from backend.schemas import (
+        ActionItem,
+        BusinessImpact,
+        Department,
+        EmailCategory,
+        EmailIntelligenceOutput,
+        SenderType,
+        Urgency,
+    )
+    from backend.services.email_intelligence_service import EmailIntelligenceResult
+
     client, db = api_client
     email = create_test_email(db)
+
+    analysis = EmailIntelligenceOutput(
+        category=EmailCategory.CLIENT,
+        sender_type=SenderType.CLIENT,
+        department=Department.SALES,
+        summary="Database rollback test.",
+        key_points=[],
+        urgency=Urgency.HIGH,
+        business_impact=BusinessImpact.MEDIUM,
+        priority_reason="Testing persistence rollback.",
+        action_items=[],
+        deadlines=[],
+        entities=[],
+        confidence=0.95,
+    )
+
+    monkeypatch.setattr(
+        "backend.services.email_processing_service.analyze_email",
+        Mock(return_value=EmailIntelligenceResult(
+            analysis=analysis,
+            priority_score=70,
+        )),
+    )
 
     def simulate_partial_persistence_failure(session, email_id, result):
         session.add(
