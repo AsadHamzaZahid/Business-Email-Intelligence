@@ -1,11 +1,19 @@
 ﻿import logging
+import re
 import threading
 import time
+from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from groq import RateLimitError
+
+from backend.core.config import settings
+from backend.models.provider_cooldown import ProviderCooldown
 
 from backend.models.email import Email
 from backend.models.email_analysis_job import EmailAnalysisJob
@@ -80,6 +88,171 @@ def recover_expired_jobs(db: Session) -> int:
     return recovered
 
 
+
+
+def _parse_reset_duration(value: str | None) -> float | None:
+    """Parse Groq reset values such as 2m59.56s or 59.56s."""
+
+    if value is None:
+        return None
+
+    value = str(value).strip()
+
+    if not value:
+        return None
+
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+
+    match = re.fullmatch(
+        r"\s*(?:(\d+(?:\.\d+)?)h)?"
+        r"\s*(?:(\d+(?:\.\d+)?)m)?"
+        r"\s*(?:(\d+(?:\.\d+)?)s)?\s*",
+        value,
+        re.IGNORECASE,
+    )
+
+    if not match:
+        return None
+
+    hours, minutes, seconds = match.groups()
+
+    if not any((hours, minutes, seconds)):
+        return None
+
+    return (
+        float(hours or 0) * 3600
+        + float(minutes or 0) * 60
+        + float(seconds or 0)
+    )
+
+
+def _get_rate_limit_delay(exception: Exception) -> float:
+    """Read provider retry headers, falling back safely to 60 seconds."""
+
+    response = getattr(exception, "response", None)
+    headers = getattr(response, "headers", None) or {}
+
+    retry_after = headers.get("retry-after")
+
+    if retry_after is not None:
+        try:
+            return max(1.0, float(retry_after))
+        except (TypeError, ValueError):
+            try:
+                retry_date = parsedate_to_datetime(str(retry_after))
+
+                if retry_date.tzinfo is None:
+                    retry_date = retry_date.replace(tzinfo=timezone.utc)
+
+                return max(
+                    1.0,
+                    (retry_date - utc_now()).total_seconds(),
+                )
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+    reset_values = []
+
+    for header in (
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-reset-tokens",
+    ):
+        parsed = _parse_reset_duration(headers.get(header))
+
+        if parsed is not None:
+            reset_values.append(parsed)
+
+    if reset_values:
+        return max(1.0, max(reset_values))
+
+    return 60.0
+
+
+def _record_rate_limit(
+    session_factory: sessionmaker,
+    job_id: UUID,
+    claim_token: datetime,
+    exception: Exception,
+    delay_seconds: float,
+) -> None:
+    """Persist a shared provider cooldown and safely requeue the claimed job."""
+
+    now = utc_now()
+    requested_until = now + timedelta(
+        seconds=max(1.0, delay_seconds)
+    )
+
+    with session_factory() as db:
+        job = db.execute(
+            select(EmailAnalysisJob)
+            .where(
+                EmailAnalysisJob.id == job_id,
+                EmailAnalysisJob.status == "processing",
+                EmailAnalysisJob.locked_at == claim_token,
+                EmailAnalysisJob.locked_until > now,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+
+        if job is None:
+            db.rollback()
+            return
+
+        dialect = db.bind.dialect.name
+
+        values = {
+            "provider": "groq",
+            "model": settings.groq_model,
+            "cooldown_until": requested_until,
+            "updated_at": now,
+        }
+
+        if dialect == "postgresql":
+            statement = pg_insert(ProviderCooldown).values(**values)
+        elif dialect == "sqlite":
+            statement = sqlite_insert(ProviderCooldown).values(**values)
+        else:
+            raise RuntimeError(
+                f"Unsupported database dialect for cooldown upsert: {dialect}"
+            )
+
+        db.execute(
+            statement.on_conflict_do_nothing(
+                index_elements=["provider", "model"],
+            )
+        )
+
+        cooldown = db.execute(
+            select(ProviderCooldown)
+            .where(
+                ProviderCooldown.provider == "groq",
+                ProviderCooldown.model == settings.groq_model,
+            )
+            .with_for_update()
+        ).scalar_one()
+
+        existing_until = _normalize_datetime(cooldown.cooldown_until)
+
+        if existing_until is None or existing_until < requested_until:
+            cooldown.cooldown_until = requested_until
+
+        cooldown.updated_at = now
+
+        job.attempts = max(0, job.attempts - 1)
+        job.status = "pending"
+        job.next_retry_at = cooldown.cooldown_until
+        job.last_error = (
+            f"{type(exception).__name__}: provider rate limit; "
+            "analysis deferred."
+        )
+        job.locked_at = None
+        job.locked_until = None
+        job.updated_at = now
+
+        db.commit()
 def claim_next_job(db: Session) -> tuple[UUID, datetime] | None:
     """
     Returns (job_id, claim_token).
@@ -90,6 +263,18 @@ def claim_next_job(db: Session) -> tuple[UUID, datetime] | None:
 
     now = utc_now()
 
+    active_cooldown = db.execute(
+        select(ProviderCooldown)
+        .where(
+            ProviderCooldown.provider == "groq",
+            ProviderCooldown.model == settings.groq_model,
+            ProviderCooldown.cooldown_until > now,
+        )
+    ).scalar_one_or_none()
+
+    if active_cooldown is not None:
+        db.rollback()
+        return None
     statement = (
         select(EmailAnalysisJob)
         .where(
@@ -410,6 +595,28 @@ class EmailAnalysisWorker:
                     "Email analysis job lost its lease: %s",
                     job_id,
                 )
+
+        except RateLimitError as exc:
+            delay = _get_rate_limit_delay(exc)
+
+            logger.warning(
+                "Groq rate limit received (job_id=%s). "
+                "Shared cooldown scheduled for %.1f seconds.",
+                job_id,
+                delay,
+            )
+
+            stop_heartbeat.set()
+            heartbeat.join()
+
+            _record_rate_limit(
+                self.session_factory,
+                job_id,
+                claim_token,
+                exc,
+                delay,
+            )
+            return True
 
         except Exception as exc:
             logger.exception(

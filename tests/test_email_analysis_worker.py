@@ -385,3 +385,126 @@ def test_worker_does_not_claim_after_shutdown_requested(db_session):
     worker.request_stop()
 
     assert worker.run_once() is False
+
+
+def test_rate_limit_refunds_attempt_and_persists_cooldown(
+    db_session,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+    from backend.core.config import settings
+    from backend.models import ProviderCooldown
+
+    _, job = create_email_and_job(
+        db_session,
+        max_attempts=1,
+    )
+
+    class FakeRateLimitError(Exception):
+        def __init__(self, message="Rate limited"):
+            super().__init__(message)
+            self.response = SimpleNamespace(
+                headers={"retry-after": "120"}
+            )
+
+    monkeypatch.setattr(
+        worker_module,
+        "RateLimitError",
+        FakeRateLimitError,
+    )
+
+    def rate_limited_analysis(**kwargs):
+        raise FakeRateLimitError()
+
+    monkeypatch.setattr(
+        worker_module,
+        "analyze_email_for_email",
+        rate_limited_analysis,
+    )
+
+    factory = make_factory(db_session)
+    worker = EmailAnalysisWorker(factory)
+    before = datetime.now(timezone.utc)
+
+    assert worker.run_once() is True
+
+    refreshed = reload_job(db_session, job.id)
+
+    assert refreshed.status == "pending"
+    assert refreshed.attempts == 0
+    assert refreshed.locked_at is None
+    assert refreshed.locked_until is None
+    assert refreshed.next_retry_at is not None
+    assert normalize_datetime(refreshed.next_retry_at) >= (
+        before + timedelta(seconds=110)
+    )
+
+    with factory() as db:
+        cooldown = db.get(
+            ProviderCooldown,
+            ("groq", settings.groq_model),
+        )
+
+        assert cooldown is not None
+        assert normalize_datetime(cooldown.cooldown_until) >= (
+            before + timedelta(seconds=110)
+        )
+
+    assert claim_next_job(db_session) is None
+
+
+def test_expired_provider_cooldown_allows_claim(db_session):
+    from backend.core.config import settings
+    from backend.models import ProviderCooldown
+
+    _, job = create_email_and_job(db_session)
+
+    db_session.add(
+        ProviderCooldown(
+            provider="groq",
+            model=settings.groq_model,
+            cooldown_until=(
+                datetime.now(timezone.utc) - timedelta(seconds=5)
+            ),
+        )
+    )
+    db_session.commit()
+
+    claimed = claim_next_job(db_session)
+
+    assert claimed is not None
+    assert claimed[0] == job.id
+
+
+def test_rate_limit_delay_parses_groq_reset_headers():
+    from types import SimpleNamespace
+
+    exception = Exception("Rate limited")
+    exception.response = SimpleNamespace(
+        headers={
+            "x-ratelimit-reset-requests": "2m30s",
+            "x-ratelimit-reset-tokens": "3m",
+        }
+    )
+
+    assert worker_module._get_rate_limit_delay(exception) == 180.0
+
+
+def test_retry_after_header_takes_precedence():
+    from types import SimpleNamespace
+
+    exception = Exception("Rate limited")
+    exception.response = SimpleNamespace(
+        headers={
+            "retry-after": "45",
+            "x-ratelimit-reset-requests": "2m",
+        }
+    )
+
+    assert worker_module._get_rate_limit_delay(exception) == 45.0
+
+
+def test_rate_limit_delay_has_safe_fallback():
+    exception = Exception("Rate limited")
+
+    assert worker_module._get_rate_limit_delay(exception) == 60.0
