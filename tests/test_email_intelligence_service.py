@@ -1,4 +1,4 @@
-﻿import json
+import json
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -142,3 +142,30 @@ def test_analyze_email_rejects_invalid_structured_output(monkeypatch):
 
     with pytest.raises(ValidationError):
         service.analyze_email("Analyze this email.")
+
+
+def test_system_prompt_requires_all_schema_fields():
+    from backend.prompts import SYSTEM_PROMPT
+
+    required_fields = [
+        "category",
+        "sender_type",
+        "department",
+        "summary",
+        "key_points",
+        "urgency",
+        "business_impact",
+        "priority_reason",
+        "action_items",
+        "deadlines",
+        "entities",
+        "confidence",
+    ]
+
+    assert "MANDATORY OUTPUT CONTRACT" in SYSTEM_PROMPT
+    assert "all 12 top-level fields" in SYSTEM_PROMPT
+
+    for field in required_fields:
+        assert f"{field}:" in SYSTEM_PROMPT, (
+            f"Required output field missing from prompt: {field}"
+        )
