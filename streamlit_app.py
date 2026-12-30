@@ -1,5 +1,6 @@
 import os
 import time
+from datetime import date, datetime, time as datetime_time, timedelta
 from uuid import UUID
 from pathlib import Path
 from dotenv import load_dotenv
@@ -473,6 +474,10 @@ def get_emails(
     search_text="",
     page=1,
     page_size=30,
+    department=None,
+    date_from=None,
+    date_to=None,
+    priority_view="All",
 ):
     started = time.perf_counter()
 
@@ -483,14 +488,13 @@ def get_emails(
     search_key = (search_text or "").strip().casefold()
     category_key = category or "All"
     urgency_key = urgency or "All"
+    department_key = department or "All"
+    date_from_key = date_from.isoformat() if date_from else None
+    date_to_key = date_to.isoformat() if date_to else None
 
     cache_key = (
-        account_key,
-        category_key,
-        urgency_key,
-        search_key,
-        page,
-        page_size,
+        account_key, category_key, urgency_key, department_key,
+        date_from_key, date_to_key, priority_view, search_key, page, page_size,
     )
 
     cached, hit = _workspace_cache_get("emails", cache_key)
@@ -513,6 +517,7 @@ def get_emails(
                 Email.sender,
                 Email.subject,
                 Email.received_at,
+                Email.body_text,
                 Email.is_deleted,
             ),
             selectinload(Email.intelligence),
@@ -534,6 +539,40 @@ def get_emails(
         query = query.where(
             Email.intelligence.has(
                 EmailIntelligence.urgency.ilike(urgency)
+            )
+        )
+
+    if department and department != "All":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.department.ilike(f"%{department}%")
+            )
+        )
+
+    if priority_view == "Urgent":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.urgency.in_(["critical", "high"])
+            )
+        )
+    elif priority_view == "Important":
+        query = query.where(
+            Email.intelligence.has(
+                or_(
+                    EmailIntelligence.urgency == "medium",
+                    EmailIntelligence.priority_score >= 50,
+                )
+            )
+        )
+
+    if date_from:
+        query = query.where(
+            Email.received_at >= datetime.combine(date_from, datetime_time.min)
+        )
+    if date_to:
+        query = query.where(
+            Email.received_at < datetime.combine(
+                date_to + timedelta(days=1), datetime_time.min
             )
         )
 
@@ -570,7 +609,10 @@ def get_emails(
     return rows
 
 
-def get_email_count(account_id, category=None, urgency=None, search_text=""):
+def get_email_count(
+    account_id, category=None, urgency=None, search_text="",
+    department=None, date_from=None, date_to=None, priority_view="All",
+):
     started = time.perf_counter()
 
     query = (
@@ -592,6 +634,40 @@ def get_email_count(account_id, category=None, urgency=None, search_text=""):
         query = query.where(
             Email.intelligence.has(
                 EmailIntelligence.urgency.ilike(urgency)
+            )
+        )
+
+    if department and department != "All":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.department.ilike(f"%{department}%")
+            )
+        )
+
+    if priority_view == "Urgent":
+        query = query.where(
+            Email.intelligence.has(
+                EmailIntelligence.urgency.in_(["critical", "high"])
+            )
+        )
+    elif priority_view == "Important":
+        query = query.where(
+            Email.intelligence.has(
+                or_(
+                    EmailIntelligence.urgency == "medium",
+                    EmailIntelligence.priority_score >= 50,
+                )
+            )
+        )
+
+    if date_from:
+        query = query.where(
+            Email.received_at >= datetime.combine(date_from, datetime_time.min)
+        )
+    if date_to:
+        query = query.where(
+            Email.received_at < datetime.combine(
+                date_to + timedelta(days=1), datetime_time.min
             )
         )
 
@@ -1345,86 +1421,116 @@ def inbox_page(account):
         unsafe_allow_html=True,
     )
 
-    controls = st.columns([1.5, 1, 1, .8])
+    departments = [
+        "All", "Clients", "Recruitment", "Meetings", "Finance",
+        "Operations", "Technical", "Promotions", "Other",
+    ]
+    quick_views = [
+        "All emails", "Urgent", "Important", "Clients", "Recruitment",
+        "Meetings", "Finance", "Operations", "Technical", "Promotions", "Other",
+    ]
 
-    search_text = controls[0].text_input(
-        "Search emails",
-        placeholder="Sender, subject, or content",
+    nav_col, search_col, date_col, sync_col = st.columns([1.15, 1.7, 1.15, .75])
+    quick_view = nav_col.selectbox(
+        "Inbox view", quick_views, key="inbox_quick_view"
+    )
+    search_text = search_col.text_input(
+        "Search emails", placeholder="Sender, subject, or content",
+        key="inbox_search",
+    )
+    date_filter = date_col.selectbox(
+        "Date received",
+        ["Any time", "Last 3 days", "Last 7 days", "Last 30 days",
+         "This month", "Older than one month", "Custom range"],
+        key="inbox_date_filter",
     )
 
-    category = controls[1].selectbox(
-        "Category",
-        ["All", "client", "candidate", "promotion", "meeting", "important", "other"],
-    )
+    date_from = None
+    date_to = None
+    today = date.today()
+    if date_filter == "Last 3 days":
+        date_from = today - timedelta(days=2)
+        date_to = today
+    elif date_filter == "Last 7 days":
+        date_from = today - timedelta(days=6)
+        date_to = today
+    elif date_filter == "Last 30 days":
+        date_from = today - timedelta(days=29)
+        date_to = today
+    elif date_filter == "This month":
+        date_from = today.replace(day=1)
+        date_to = today
+    elif date_filter == "Older than one month":
+        date_to = today - timedelta(days=31)
+    elif date_filter == "Custom range":
+        range_cols = st.columns(2)
+        date_from = range_cols[0].date_input(
+            "From", value=today - timedelta(days=7), key="inbox_custom_from"
+        )
+        date_to = range_cols[1].date_input(
+            "To", value=today, key="inbox_custom_to"
+        )
+        if date_from > date_to:
+            st.error("The start date must be on or before the end date.")
+            return
 
-    urgency = controls[2].selectbox(
-        "Urgency",
-        ["All", "critical", "high", "medium", "low"],
-    )
+    department = quick_view if quick_view in departments and quick_view != "All" else None
+    priority_view = quick_view if quick_view in ("Urgent", "Important") else "All"
 
-    if controls[3].button("Sync now", type="primary", use_container_width=True):
+    # Preserve category refinement as an optional secondary filter.
+    with st.expander("More filters", expanded=False):
+        extra_cols = st.columns(2)
+        category = extra_cols[0].selectbox(
+            "Email category",
+            ["All", "client", "candidate", "promotion", "meeting", "important", "other"],
+            key="inbox_category",
+        )
+        urgency = extra_cols[1].selectbox(
+            "Urgency level", ["All", "critical", "high", "medium", "low"],
+            key="inbox_urgency",
+        )
+
+    if sync_col.button("Sync now", type="primary", use_container_width=True):
         run_sync(account.id)
         clear_workspace_caches(account.id, clear_account=True)
         st.rerun()
 
-    # Reset to the first page whenever the filters change.
     filter_signature = (
-        (search_text or "").strip().casefold(),
-        category,
-        urgency,
+        quick_view, (search_text or "").strip().casefold(), date_filter,
+        date_from, date_to, category, urgency,
     )
-
     if st.session_state.get("_wingmate_inbox_filter_signature") != filter_signature:
         st.session_state["_wingmate_inbox_filter_signature"] = filter_signature
         st.session_state["_wingmate_inbox_page"] = 1
+        st.session_state.pop("selected_email_id", None)
 
     page_size = 30
     page_number = st.session_state.get("_wingmate_inbox_page", 1)
-
     total_emails = get_email_count(
-        account.id,
-        category,
-        urgency,
-        search_text,
+        account.id, category, urgency, search_text,
+        department=department, date_from=date_from, date_to=date_to,
+        priority_view=priority_view,
     )
-
     total_pages = max(1, (total_emails + page_size - 1) // page_size)
-
-    if page_number > total_pages:
-        page_number = total_pages
-        st.session_state["_wingmate_inbox_page"] = page_number
+    page_number = min(page_number, total_pages)
+    st.session_state["_wingmate_inbox_page"] = page_number
 
     emails = get_emails(
-        account.id,
-        category,
-        urgency,
-        search_text,
-        page=page_number,
-        page_size=page_size,
+        account.id, category, urgency, search_text,
+        page=page_number, page_size=page_size,
+        department=department, date_from=date_from, date_to=date_to,
+        priority_view=priority_view,
     )
 
-    left, right = st.columns([.95, 1.35], gap="large")
+    st.caption(f"{total_emails:,} emails · {quick_view} · Page {page_number} of {total_pages}")
+    left, right = st.columns([.95, 1.4], gap="large")
 
     with left:
-        st.caption(
-            f"{total_emails} emails ? Page {page_number} of {total_pages}"
-        )
-
         previous_col, next_col = st.columns(2)
-
-        if previous_col.button(
-            "? Previous",
-            disabled=page_number <= 1,
-            use_container_width=True,
-        ):
+        if previous_col.button("← Previous", disabled=page_number <= 1, use_container_width=True):
             st.session_state["_wingmate_inbox_page"] = page_number - 1
             st.rerun()
-
-        if next_col.button(
-            "Next ?",
-            disabled=page_number >= total_pages,
-            use_container_width=True,
-        ):
+        if next_col.button("Next →", disabled=page_number >= total_pages, use_container_width=True):
             st.session_state["_wingmate_inbox_page"] = page_number + 1
             st.rerun()
 
@@ -1433,23 +1539,20 @@ def inbox_page(account):
 
         for email in emails:
             label, css = priority_label(email)
-            score = (
-                email.intelligence.priority_score
-                if email.intelligence
-                else "?"
-            )
-
+            selected = str(email.id) == st.session_state.get("selected_email_id")
+            preview = (email.body_text or "").strip().replace("\\n", " ")
+            preview = " ".join(preview.split())[:115]
             st.markdown(
-                f'<div class="email-card"><span class="{css}">{label}</span>'
+                f'<div class="email-card">'
+                f'<span class="{css}">{label}</span>'
                 f'<div class="email-subject">{email.subject or "No subject"}</div>'
-                f'<div class="email-meta">{email.sender}</div>'
-                f'<div class="email-meta">{email.received_at} ? Score: {score}</div></div>',
+                f'<div class="email-meta">{email.sender} · {email.received_at}</div>'
+                f'<div class="email-meta">{preview}</div></div>',
                 unsafe_allow_html=True,
             )
-
             if st.button(
-                "View details",
-                key=f"open_{email.id}",
+                "Open email", key=f"open_{email.id}",
+                type="primary" if selected else "secondary",
                 use_container_width=True,
             ):
                 st.session_state["selected_email_id"] = str(email.id)
@@ -1457,21 +1560,18 @@ def inbox_page(account):
 
     with right:
         selected_id = st.session_state.get("selected_email_id")
-        selected = None
+        visible_ids = {str(email.id) for email in emails}
+        if selected_id not in visible_ids:
+            selected_id = str(emails[0].id) if emails else None
+            if selected_id:
+                st.session_state["selected_email_id"] = selected_id
+            else:
+                st.session_state.pop("selected_email_id", None)
 
-        if selected_id:
-            selected = get_email_detail(account.id, selected_id)
-
-        if selected is None and emails:
-            selected = get_email_detail(account.id, emails[0].id)
-
-            if selected:
-                st.session_state["selected_email_id"] = str(selected.id)
-
+        selected = get_email_detail(account.id, selected_id) if selected_id else None
         if selected:
             render_started = time.perf_counter()
             show_email_detail(selected)
-
             print(
                 f"[PERF] show_email_detail render: "
                 f"{time.perf_counter() - render_started:.3f}s",
@@ -1479,10 +1579,9 @@ def inbox_page(account):
             )
         else:
             st.markdown(
-                '<div class="detail-panel">Select an email to inspect its intelligence.</div>',
+                '<div class="detail-panel">Select an email to inspect its original message and intelligence.</div>',
                 unsafe_allow_html=True,
             )
-
 
 
 def actions_page(account):
