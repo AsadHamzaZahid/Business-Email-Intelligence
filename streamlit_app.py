@@ -1282,26 +1282,60 @@ def connect_screen():
     </div>
     """, unsafe_allow_html=True)
 
+    st.markdown("""
+    <style>
+    div.st-key-explore_sample_email {
+        border: 2px solid #8B5CF6;
+        border-radius: 16px;
+        padding: 12px 14px 8px 14px;
+        background: rgba(139, 92, 246, 0.07);
+        box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.10);
+        margin: 8px 0 18px 0;
+    }
+    div.st-key-explore_sample_email button {
+        border: 1px solid #7C3AED !important;
+        background: #7C3AED !important;
+        color: #FFFFFF !important;
+        font-weight: 700 !important;
+        min-height: 48px;
+    }
+    div.st-key-explore_sample_email button:hover {
+        border-color: #6D28D9 !important;
+        background: #6D28D9 !important;
+        color: #FFFFFF !important;
+        box-shadow: 0 4px 16px rgba(109, 40, 217, 0.24);
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    with st.container():
+        st.markdown(
+            '<div style="color:#7C3AED;font-size:0.78rem;font-weight:800;'
+            'letter-spacing:0.08em;margin-bottom:0.35rem;">'
+            '✦ START HERE · NO SIGN-IN REQUIRED</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown("### Not sure about connecting Google yet?")
+        st.markdown(
+            "Try Wingmate first. Explore **30 fictional business emails**, "
+            "see how they are organized and analyzed, and preview action reviews. "
+            "No account, password, or Gmail connection needed."
+        )
+        if st.button(
+            "Explore Sample Email  →",
+            key="explore_sample_email",
+            use_container_width=True,
+        ):
+            st.session_state["_wingmate_demo_mode"] = True
+            st.session_state.pop("_demo_selected_email_id", None)
+            st.rerun()
+
     st.info(
         "**Google Access Notice**\n\n"
         "Wingmate is live and functional, but Google sign-in and Gmail access "
         "remain in Testing mode. Access is limited to approved test users, "
         "and Gmail authorization may need to be renewed every 7 days."
     )
-
-    st.markdown("### Want to look around first?")
-    st.caption(
-        "You can explore Wingmate without signing in or connecting Gmail. "
-        "The demo uses fictional sample emails only."
-    )
-    if st.button(
-        "Explore Sample Email",
-        key="explore_sample_email",
-        use_container_width=True,
-    ):
-        st.session_state["_wingmate_demo_mode"] = True
-        st.session_state.pop("_demo_selected_email_id", None)
-        st.rerun()
 
     left, right = st.columns([1.15, .85], gap="large")
 
