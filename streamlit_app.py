@@ -811,6 +811,7 @@ def get_priority_emails(account_id, limit=8):
                 Email.email_account_id,
                 Email.sender,
                 Email.subject,
+                Email.body_text,
                 Email.received_at,
                 Email.is_deleted,
             ),
