@@ -1400,7 +1400,7 @@ _SAMPLE_EMAIL_ROWS = [
      "Join our free webinar for practical ideas on improving team workflows and reducing repetitive admin.",
      "A general webinar invitation with no time-sensitive business request.",
      "", "", "", "", ""),
-    ("office@harborview.example", "Board pack: final numbers needed", "Meetings", "Leadership", "high", 86, 5,
+    ("office@harborview.example", "Board pack: final numbers needed", "Important", "Leadership", "high", 86, 5,
      "The board pack is being assembled. Please provide the final operating figures and a short explanation of any material changes before the pack is circulated.",
      "Final operating figures and explanations are needed for an upcoming board pack.",
      "Provide final operating figures and explanations for material changes.", "Finance lead", "Tomorrow", "pending", ""),
@@ -1528,7 +1528,7 @@ def _sample_emails():
 
 def _demo_status_label(status):
     return {
-        "pending": "Pending review",
+        "pending": "Pending review (sample)",
         "approved": "Approved (sample)",
         "rejected": "Rejected (sample)",
     }.get(status, "No action")
@@ -1602,6 +1602,9 @@ def demo_workspace():
         "Nothing is connected to Gmail, saved to a real account, or executed."
     )
 
+    if st.session_state.pop("_demo_navigate_to_inbox", False):
+        st.session_state["demo_navigation"] = "Inbox"
+
     with st.sidebar:
         st.markdown(
             '<div class="wm-brand"><span class="wm-mark">W</span>Sample Email</div>',
@@ -1621,7 +1624,6 @@ def demo_workspace():
         if st.button("Exit demo", key="exit_sample_email", use_container_width=True):
             st.session_state["_wingmate_demo_mode"] = False
             st.session_state.pop("_demo_selected_email_id", None)
-            st.session_state.pop("demo_navigation", None)
             st.rerun()
 
     if page == "Overview":
@@ -1645,7 +1647,7 @@ def demo_workspace():
             right.caption(email["urgency"].title())
             if st.button("Open sample", key=f"demo_overview_open_{email['id']}"):
                 st.session_state["_demo_selected_email_id"] = email["id"]
-                st.session_state["demo_navigation"] = "Inbox"
+                st.session_state["_demo_navigate_to_inbox"] = True
                 st.rerun()
         st.caption("All figures and decisions in this overview are fictional sample data.")
 
