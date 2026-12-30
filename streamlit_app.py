@@ -1282,6 +1282,13 @@ def connect_screen():
     </div>
     """, unsafe_allow_html=True)
 
+    st.info(
+        "**Google Access Notice**\n\n"
+        "Wingmate is live and functional, but Google sign-in and Gmail access "
+        "remain in Testing mode. Access is limited to approved test users, "
+        "and Gmail authorization may need to be renewed every 7 days."
+    )
+
     left, right = st.columns([1.15, .85], gap="large")
 
     with left:
