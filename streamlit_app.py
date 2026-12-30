@@ -517,6 +517,7 @@ def get_emails(
                 Email.sender,
                 Email.subject,
                 Email.received_at,
+                Email.body_text,
                 Email.is_deleted,
             ),
             selectinload(Email.intelligence),
