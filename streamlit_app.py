@@ -54,141 +54,309 @@ st.markdown("""
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-    --bg: #10131b;
-    --panel: #181d29;
-    --panel2: #1e2432;
-    --line: rgba(255,255,255,.075);
-    --text: #edf0f7;
-    --muted: #929bad;
-    --purple: #a99aff;
-    --green: #6dd6a5;
-    --red: #ff858d;
-    --amber: #f3c879;
+    --bg: #f8f8fc;
+    --surface: #ffffff;
+    --surface-soft: #f7f5ff;
+    --line: #e9e7f5;
+    --text: #17172b;
+    --muted: #73738f;
+    --purple: #6840e8;
+    --purple-soft: #f0ebff;
+    --green: #24a66a;
+    --red: #d94b59;
+    --amber: #d88927;
 }
+
 .stApp {
     background: var(--bg);
     color: var(--text);
     font-family: 'DM Sans', sans-serif;
 }
-[data-testid="stHeader"] { background: transparent; }
+
+[data-testid="stHeader"] {
+    background: rgba(248,248,252,.92);
+}
+
 .block-container {
-    max-width: 1450px;
-    padding: 2rem 2.5rem 4rem;
+    max-width: 1600px;
+    padding: 2rem 2.1rem 3.5rem;
 }
-h1,h2,h3,h4 {
+
+h1, h2, h3, h4 {
     font-family: 'Manrope', sans-serif;
-    letter-spacing: -.7px;
+    color: var(--text);
+    letter-spacing: -.65px;
 }
-h1 { font-size: 2rem !important; font-weight: 800 !important; }
-h2 { font-size: 1.45rem !important; font-weight: 750 !important; }
-h3 { font-size: 1.05rem !important; font-weight: 700 !important; }
-p, label { color: var(--text); }
-small, .muted { color: var(--muted); }
+
+h1 {
+    font-size: 2rem !important;
+    font-weight: 800 !important;
+}
+
+h2 {
+    font-size: 1.4rem !important;
+    font-weight: 750 !important;
+}
+
+h3 {
+    font-size: 1.05rem !important;
+    font-weight: 700 !important;
+}
+
+p, label, [data-testid="stMarkdownContainer"] {
+    color: var(--text);
+}
+
+small, .muted, [data-testid="stCaptionContainer"] {
+    color: var(--muted);
+}
+
 [data-testid="stSidebar"] {
-    background: #141824;
+    background: #ffffff;
     border-right: 1px solid var(--line);
 }
-[data-testid="stSidebar"] .block-container { padding: 1.5rem 1rem; }
+
+[data-testid="stSidebar"] .block-container {
+    padding: 1.5rem 1rem;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+
 [data-testid="stMetric"] {
-    background: var(--panel);
+    background: #ffffff;
     border: 1px solid var(--line);
-    padding: 18px 20px;
-    border-radius: 13px;
+    border-radius: 15px;
+    padding: 17px 19px;
+    box-shadow: 0 2px 10px rgba(36, 27, 75, .025);
+    min-height: 104px;
 }
-[data-testid="stMetricLabel"] { color: var(--muted); }
+
+[data-testid="stHorizontalBlock"] [data-testid="stMetric"]:nth-child(1) {
+    background: #f5f1ff;
+}
+
+[data-testid="stMetricLabel"] {
+    color: #696783;
+    font-weight: 600;
+}
+
 [data-testid="stMetricValue"] {
-    color: var(--text);
+    color: #17172b;
     font-family: 'Manrope', sans-serif;
+    font-weight: 800;
 }
+
 .stButton > button, .stLinkButton > a {
-    border-radius: 9px;
+    border-radius: 10px;
     min-height: 42px;
     font-weight: 650;
-    border: 1px solid var(--line);
+    border: 1px solid #e5e2f1;
+    background: #ffffff;
+    color: #27243e;
+    transition: all .15s ease;
 }
+
+.stButton > button:hover, .stLinkButton > a:hover {
+    border-color: #a995f5;
+    color: var(--purple);
+    background: #faf9ff;
+}
+
 .stButton > button[kind="primary"] {
     background: var(--purple);
-    color: #171326;
-    border: 0;
+    color: #ffffff;
+    border: 1px solid var(--purple);
 }
-.stButton > button:hover { border-color: var(--purple); }
-.stTextInput input, .stTextArea textarea, .stSelectbox [data-baseweb="select"] {
-    background: var(--panel);
-    border-color: var(--line);
-    border-radius: 9px;
+
+.stButton > button[kind="primary"]:hover {
+    background: #5730d3;
+    border-color: #5730d3;
+    color: #ffffff;
 }
+
+.stTextInput input, .stTextArea textarea,
+.stSelectbox [data-baseweb="select"] {
+    background: #ffffff;
+    color: var(--text);
+    border-color: #e5e2f1;
+    border-radius: 10px;
+}
+
+.stTextInput input:focus, .stTextArea textarea:focus {
+    border-color: #9278ed;
+    box-shadow: 0 0 0 1px #9278ed;
+}
+
+
+.wm-brand-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.wm-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: #eee8ff;
+    flex-shrink: 0;
+}
+.wm-wordmark {
+    color: #211a3d;
+    font-family: 'Manrope', sans-serif;
+    font-size: 25px;
+    font-weight: 800;
+    letter-spacing: -1.3px;
+}
+.wm-brand-tagline {
+    color: #85819d;
+    font-size: 11px;
+    margin: 9px 0 0 2px;
+}
+.wm-dove-card {
+    margin-top: 25px;
+    padding: 15px 12px;
+    border: 1px solid #ebe6fb;
+    border-radius: 14px;
+    background: #faf8ff;
+    text-align: center;
+}
+.wm-dove {
+    font-size: 30px;
+}
+.wm-dove-title {
+    color: #30284b;
+    font-size: 12px;
+    font-weight: 700;
+}
+.wm-dove-subtitle {
+    color: #85819d;
+    font-size: 10px;
+}
+
 .wm-brand {
     font-family: 'Manrope', sans-serif;
-    font-size: 24px;
+    font-size: 23px;
     font-weight: 800;
     letter-spacing: -1px;
-    padding: 8px 0 28px;
+    color: #201b3d;
+    padding: 8px 0 22px;
 }
+
 .wm-mark {
     display: inline-grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: var(--purple);
-    color: #171326;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: #eee8ff;
+    color: var(--purple);
     margin-right: 9px;
     font-weight: 900;
 }
+
 .eyebrow {
     color: var(--purple);
     font-size: 10px;
     font-weight: 800;
-    letter-spacing: 2px;
+    letter-spacing: 1.8px;
     text-transform: uppercase;
 }
-.hero {
-    background: radial-gradient(ellipse at 85% 5%, rgba(169,154,255,.15), transparent 45%),
-                linear-gradient(135deg,#1b2030,#151925);
+
+.hero, .detail-panel {
+    background: #ffffff;
     border: 1px solid var(--line);
-    border-radius: 17px;
-    padding: 28px 30px;
-    margin-bottom: 22px;
+    border-radius: 16px;
+    padding: 22px;
+    box-shadow: 0 3px 14px rgba(36, 27, 75, .025);
 }
-.hero p { color: var(--muted); max-width: 650px; line-height: 1.7; }
+
+.hero p {
+    color: var(--muted);
+    max-width: 650px;
+    line-height: 1.7;
+}
+
 .email-card {
-    background: var(--panel);
+    background: #ffffff;
     border: 1px solid var(--line);
     border-radius: 12px;
-    padding: 15px 17px;
-    margin-bottom: 9px;
+    padding: 14px 15px;
+    margin-bottom: 8px;
+    transition: border-color .15s ease, background .15s ease;
 }
-.email-subject { font-weight: 700; font-size: 14px; }
-.email-meta { color: var(--muted); font-size: 12px; margin-top: 5px; }
+
+.email-card:hover {
+    border-color: #c7b9fa;
+    background: #fcfbff;
+}
+
+.email-subject {
+    color: var(--text);
+    font-weight: 700;
+    font-size: 14px;
+}
+
+.email-meta {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 5px;
+}
+
 .pill {
     display: inline-block;
     padding: 4px 9px;
     border-radius: 20px;
-    background: #292d40;
-    color: #c9c2ff;
+    background: #f0ebff;
+    color: #6743d8;
     font-size: 10px;
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: .5px;
+    letter-spacing: .4px;
 }
-.pill-red { background: rgba(255,133,141,.13); color: var(--red); }
-.pill-amber { background: rgba(243,200,121,.13); color: var(--amber); }
-.pill-green { background: rgba(109,214,165,.13); color: var(--green); }
-.detail-panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 20px;
+
+.pill-red {
+    background: #fff0f0;
+    color: var(--red);
 }
-hr { border-color: var(--line); }
+
+.pill-amber {
+    background: #fff6e9;
+    color: var(--amber);
+}
+
+.pill-green {
+    background: #eaf8f0;
+    color: var(--green);
+}
+
+hr, [data-testid="stDivider"] {
+    border-color: var(--line);
+}
+
 [data-testid="stExpander"] {
-    background: var(--panel);
+    background: #ffffff;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 11px;
 }
-footer { visibility: hidden; }
-@media(max-width:800px) {
-    .block-container { padding: 1rem .8rem 3rem; }
+
+[data-testid="stAlert"] {
+    border-radius: 11px;
+}
+
+footer {
+    visibility: hidden;
+}
+
+@media(max-width: 800px) {
+    .block-container {
+        padding: 1rem .8rem 2.5rem;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
@@ -855,9 +1023,15 @@ def show_email_detail(email):
             st.write(item)
 
     if intel.entities:
-        st.markdown("#### Extracted entities")
-        for item in intel.entities:
-            st.write(item)
+        st.markdown("#### Mentioned in this email")
+
+        entity_columns = st.columns(2)
+
+        for index, item in enumerate(intel.entities):
+            with entity_columns[index % 2]:
+                entity_label = item.entity_type.replace("_", " ").title()
+                st.markdown(f"**{entity_label}**")
+                st.caption(item.value)
 
     st.markdown("#### Suggested actions")
     actions = email.action_items or []
@@ -997,64 +1171,111 @@ def connect_screen():
 def dashboard(account):
     account_id = account.id
     total, analyzed, pending, urgent = get_counts(account_id)
+    awaiting = max(0, total - analyzed)
 
     st.markdown(
-        f'<div class="eyebrow">YOUR WORKSPACE</div><h1>Good to see you.</h1>'
-        f'<p style="color:#929bad">Here is what is happening in {account.email_address}.</p>',
+        '<div class="eyebrow">YOUR WORKSPACE</div>'
+        '<h1>Overview</h1>'
+        '<p style="color:#73738f">Your inbox, in good hands.</p>',
         unsafe_allow_html=True,
     )
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total emails", total)
-    c2.metric("Analyzed", analyzed, f"{total - analyzed} awaiting analysis")
-    c3.metric("High urgency", urgent)
-    c4.metric("Pending actions", pending)
+    metric_cols = st.columns(4)
+    metric_cols[0].metric("Emails to review", awaiting)
+    metric_cols[1].metric("High priority", urgent)
+    metric_cols[2].metric("Analyzed", analyzed)
+    metric_cols[3].metric("Actions pending", pending)
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    left, right = st.columns([1.35, .65], gap="large")
+    st.write("")
+
+    sync_col, analyze_col, account_col = st.columns([1, 1, 2])
+
+    with sync_col:
+        if st.button(
+            "Synchronize Gmail",
+            type="primary",
+            use_container_width=True,
+            key="overview_sync",
+        ):
+            run_sync(account_id)
+            clear_workspace_caches(account_id, clear_account=True)
+            st.rerun()
+
+    with analyze_col:
+        if st.button(
+            "Analyze new emails",
+            use_container_width=True,
+            key="overview_analyze",
+        ):
+            analyze_pending(account_id)
+            clear_workspace_caches(account_id)
+            st.rerun()
+
+    with account_col:
+        st.caption(
+            f"Connected account: {account.email_address} "
+            f"? {account.connection_status.title()}"
+        )
+
+    st.divider()
+    st.markdown("### Inbox")
+
+    left, right = st.columns([0.95, 1.45], gap="large")
+    emails = get_priority_emails(account_id, limit=8)
 
     with left:
-        st.markdown("### Priority inbox")
-        emails = get_priority_emails(account_id)
+        st.caption("Your most important recent emails")
 
         if not emails:
             st.info("Your inbox is empty. Synchronize Gmail to get started.")
+
+        selected_id = st.session_state.get("overview_selected_email_id")
+        email_ids = {str(email.id) for email in emails}
+
+        if selected_id not in email_ids:
+            selected_id = str(emails[0].id) if emails else None
+            st.session_state["overview_selected_email_id"] = selected_id
+
         for email in emails:
             label, css = priority_label(email)
             score = (
                 email.intelligence.priority_score
-                if email.intelligence else "—"
+                if email.intelligence else "?"
             )
+
             st.markdown(
-                f'<div class="email-card"><span class="{css}">{label}</span>'
+                f'<div class="email-card">'
+                f'<span class="{css}">{label}</span>'
                 f'<div class="email-subject">{email.subject or "No subject"}</div>'
-                f'<div class="email-meta">{email.sender} · Priority {score}</div></div>',
+                f'<div class="email-meta">{email.sender}</div>'
+                f'<div class="email-meta">Priority score: {score}</div>'
+                f'</div>',
                 unsafe_allow_html=True,
             )
-            if st.button("Open email", key=f"dash_{email.id}"):
-                st.session_state["selected_email_id"] = str(email.id)
-                st.session_state["pending_navigation"] = "Inbox"
+
+            if st.button(
+                "Open email",
+                key=f"overview_open_{email.id}",
+                use_container_width=True,
+                type="primary" if str(email.id) == selected_id else "secondary",
+            ):
+                st.session_state["overview_selected_email_id"] = str(email.id)
                 st.rerun()
 
+        if st.button("View all emails", use_container_width=True):
+            st.session_state["pending_navigation"] = "Inbox"
+            st.rerun()
+
     with right:
-        st.markdown("### Workspace activity")
-        st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
-        st.write("**Connected account**")
-        st.write(account.email_address)
-        st.write("**Connection status**")
-        st.write(account.connection_status.title())
-        st.write("**Last synchronized**")
-        st.write(str(account.last_synced_at or "Not synchronized yet"))
-        st.divider()
-        if st.button("Synchronize inbox", type="primary", use_container_width=True):
-            run_sync(account_id)
-            clear_workspace_caches(account_id, clear_account=True)
-            st.rerun()
-        if st.button("Analyze unprocessed emails", use_container_width=True):
-            analyze_pending(account_id)
-            clear_workspace_caches(account_id)
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
+        selected = (
+            get_email_detail(account_id, selected_id)
+            if selected_id else None
+        )
+
+        if selected:
+            show_email_detail(selected)
+        else:
+            st.info("Your selected email will appear here.")
 
 
 def inbox_page(account):
@@ -1294,11 +1515,6 @@ def settings_page(account):
 
 
 
-st.write("LOGIN DIAGNOSTICS")
-st.write("is_logged_in:", bool(getattr(st.user, "is_logged_in", False)))
-st.write("email available:", bool(getattr(st.user, "email", None)))
-st.write("name available:", bool(getattr(st.user, "name", None)))
-
 # Require persistent Google identity before accessing a Wingmate workspace.
 if not getattr(st.user, "is_logged_in", False):
     st.markdown(
@@ -1326,11 +1542,23 @@ if pending_page in ["Overview", "Inbox", "Action review", "Settings"]:
     st.session_state["wingmate_navigation"] = pending_page
 
 with st.sidebar:
-    st.markdown(
-        '<div class="wm-brand"><span class="wm-mark">W</span>wingmate</div>',
-        unsafe_allow_html=True,
-    )
-    st.caption("BUSINESS EMAIL INTELLIGENCE")
+    st.markdown("""
+    <div class="wm-brand">
+      <div class="wm-brand-row">
+        <span class="wm-mark">
+          <svg viewBox="0 0 40 40" width="29" height="29">
+            <path d="M5 10 L13 29 L20 16 L27 29 L35 10"
+              fill="none" stroke="#6840e8" stroke-width="4"
+              stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M20 16 Q26 12 32 8"
+              fill="none" stroke="#a58df5" stroke-width="2.5"/>
+          </svg>
+        </span>
+        <span class="wm-wordmark">wingmate</span>
+      </div>
+      <div class="wm-brand-tagline">Your inbox, in good hands.</div>
+    </div>
+    """, unsafe_allow_html=True)
     st.divider()
 
     page = st.radio(
@@ -1357,7 +1585,13 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    st.caption("Your inbox. Better understood.")
+    st.markdown("""
+    <div class="wm-dove-card">
+      <div class="wm-dove">??</div>
+      <div class="wm-dove-title">A calmer inbox starts here.</div>
+      <div class="wm-dove-subtitle">Clear priorities. Thoughtful decisions.</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 if page == "Overview":
     dashboard(account)
