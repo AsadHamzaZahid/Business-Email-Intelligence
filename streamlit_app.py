@@ -1289,6 +1289,20 @@ def connect_screen():
         "and Gmail authorization may need to be renewed every 7 days."
     )
 
+    st.markdown("### Want to look around first?")
+    st.caption(
+        "You can explore Wingmate without signing in or connecting Gmail. "
+        "The demo uses fictional sample emails only."
+    )
+    if st.button(
+        "Explore Sample Email",
+        key="explore_sample_email",
+        use_container_width=True,
+    ):
+        st.session_state["_wingmate_demo_mode"] = True
+        st.session_state.pop("_demo_selected_email_id", None)
+        st.rerun()
+
     left, right = st.columns([1.15, .85], gap="large")
 
     with left:
@@ -1340,6 +1354,369 @@ def connect_screen():
             <p class="muted">Review suggested actions and decide what happens next.</p>
         </div>
         """, unsafe_allow_html=True)
+
+
+
+# This workspace is entirely static demonstration data. It never queries or
+# writes to the production database, connects Gmail, or invokes AI providers.
+_SAMPLE_EMAIL_ROWS = [
+    ("billing@northstar.example", "Invoice 2048 is overdue", "Finance", "Finance", "critical", 96, 1,
+     "Hello, our records show invoice 2048 is still outstanding. Could you confirm the payment status today? The balance is $4,850 and the original due date was Monday.",
+     "A client is requesting an update on an overdue $4,850 invoice. Payment status needs prompt confirmation.",
+     "Confirm the payment status for invoice 2048.", "Finance team", "Today", "pending", ""),
+    ("olivia@cedarworks.example", "Revised proposal for the spring launch", "Clients", "Sales", "high", 84, 1,
+     "Thanks for the discussion yesterday. We have attached the revised proposal and would appreciate your feedback on the updated scope and launch dates by Thursday.",
+     "A client has sent a revised project proposal and is waiting for feedback on scope and timing.",
+     "Review the revised proposal and send consolidated feedback.", "Account manager", "Thursday", "pending", ""),
+    ("recruiting@atlaslabs.example", "Interview availability for Maya Chen", "Candidates", "People", "medium", 62, 2,
+     "Maya is available Tuesday at 10:00 or Wednesday at 14:00 for the next interview. Please let us know which slot works for the panel.",
+     "A candidate has provided two interview slots for the next stage.",
+     "Confirm one interview slot with the panel.", "Recruiting", "Tomorrow", "approved", "Approved in this sample review. The panel's availability was confirmed."),
+    ("james@harborview.example", "Quarterly account review", "Meetings", "Operations", "medium", 58, 2,
+     "Could we schedule our quarterly account review next week? Suggested topics are delivery progress, open risks, and next-quarter priorities.",
+     "A business contact is requesting a quarterly review meeting with three proposed agenda topics.",
+     "Coordinate a time for the quarterly account review.", "Operations", "Next week", "approved", "Approved as a coordination task in this fictional example."),
+    ("news@brightdesk.example", "This month's product updates", "Promotions", "Marketing", "low", 18, 2,
+     "Our monthly product digest is here, featuring workflow tips, feature announcements, and customer stories.",
+     "A routine product newsletter. No direct business action is required.",
+     "", "", "", "", ""),
+    ("talent@atlaslabs.example", "Approval needed: Data analyst role", "Candidates", "People", "high", 82, 3,
+     "The hiring manager has completed the role brief for the data analyst position. Please confirm the approved headcount and salary band before the role is published.",
+     "A new role is ready to publish, but headcount and salary-band confirmation are still required.",
+     "Confirm approved headcount and salary band.", "Hiring manager", "Friday", "pending", ""),
+    ("support@cedarworks.example", "Escalation: delivery issue on order 771", "Clients", "Support", "high", 87, 3,
+     "Our order has not arrived and the tracking page has not changed for four days. This is affecting our planned customer rollout. Please investigate and share an updated delivery estimate.",
+     "A customer reports a delayed order that is affecting a rollout and requests an investigation.",
+     "Investigate order 771 and send the customer an updated delivery estimate.", "Customer support", "Today", "rejected", "Rejected in this sample review because the suggested owner was incorrect. Reassign before taking action."),
+    ("payroll@northstar.example", "Payroll discrepancy: March adjustment", "Finance", "Finance", "critical", 94, 3,
+     "The March payroll export appears to contain a duplicate adjustment for one employee. Please verify the source record before the payroll file is finalized.",
+     "A possible duplicate payroll adjustment needs verification before payroll is finalized.",
+     "Verify the duplicate adjustment against the source payroll record.", "Payroll", "Before payroll finalization", "pending", ""),
+    ("contracts@stonebridge.example", "Contract renewal draft for review", "Finance", "Legal", "high", 79, 4,
+     "The supplier renewal draft is ready. The updated annual fee and revised termination clause are highlighted for review before signature.",
+     "A supplier renewal draft contains changes to the annual fee and termination clause.",
+     "Review the updated fee and termination clause.", "Legal", "Wednesday", "approved", "Approved for legal review only. No contract was signed."),
+    ("events@brightdesk.example", "You're invited: Operations webinar", "Promotions", "Marketing", "low", 12, 4,
+     "Join our free webinar for practical ideas on improving team workflows and reducing repetitive admin.",
+     "A general webinar invitation with no time-sensitive business request.",
+     "", "", "", "", ""),
+    ("office@harborview.example", "Board pack: final numbers needed", "Important", "Leadership", "high", 86, 5,
+     "The board pack is being assembled. Please provide the final operating figures and a short explanation of any material changes before the pack is circulated.",
+     "Final operating figures and explanations are needed for an upcoming board pack.",
+     "Provide final operating figures and explanations for material changes.", "Finance lead", "Tomorrow", "pending", ""),
+    ("careers@atlaslabs.example", "Application received: Jordan Lee", "Candidates", "People", "normal", 38, 5,
+     "Jordan has applied for the product analyst role. The application and portfolio are attached for the recruiting team's review.",
+     "A new candidate application has arrived for the product analyst role.",
+     "Review Jordan's application and portfolio.", "Recruiting", "This week", "approved", "Approved for initial screening in this sample."),
+    ("onboarding@cedarworks.example", "New team onboarding checklist", "Clients", "Customer Success", "medium", 57, 6,
+     "Our new team members start next week. Could you share the onboarding checklist and confirm who will lead the first walkthrough?",
+     "A client requests onboarding materials and a named contact for the first walkthrough.",
+     "Share the onboarding checklist and confirm the walkthrough lead.", "Customer success", "Monday", "pending", ""),
+    ("accounts@northstar.example", "Second notice: invoice 1982", "Finance", "Finance", "critical", 98, 6,
+     "This is a second notice that invoice 1982 remains unpaid. Please confirm whether payment has been scheduled or let us know if there is a dispute.",
+     "A supplier has sent a second overdue-invoice notice and requests payment or dispute confirmation.",
+     "Check invoice 1982 and respond with payment or dispute status.", "Accounts payable", "Today", "rejected", "Rejected in this sample review because the invoice was already disputed. Verify the account record first."),
+    ("lena@harborview.example", "Product launch planning session", "Meetings", "Product", "medium", 55, 7,
+     "Let's meet to align on launch readiness, support coverage, and the customer announcement plan. Please bring any open dependencies.",
+     "A planning meeting is proposed to align launch readiness and customer communications.",
+     "Prepare open dependencies for the launch planning session.", "Product team", "Next week", "approved", "Approved as a preparation task in this example."),
+    ("digest@brightdesk.example", "Weekly industry reading list", "Promotions", "Marketing", "low", 10, 7,
+     "Here are this week's articles and reports selected for operations and technology teams.",
+     "A routine industry digest. No direct action is requested.",
+     "", "", "", "", ""),
+    ("priority@cedarworks.example", "Service escalation: access unavailable", "Clients", "Support", "high", 89, 8,
+     "Our team has been unable to access the workspace since this morning. Several time-sensitive tasks are blocked. Please confirm that the incident is being investigated.",
+     "A customer reports a service access issue that is blocking time-sensitive work.",
+     "Investigate the access incident and provide a customer update.", "Technical support", "Today", "pending", ""),
+    ("expenses@northstar.example", "Receipt submitted: team travel", "Finance", "Finance", "normal", 34, 8,
+     "Attached is the receipt for the approved team travel expense. Please let me know if any additional documentation is required.",
+     "A team member submitted a travel receipt for expense processing.",
+     "Check the receipt and process the expense claim.", "Finance operations", "This week", "approved", "Approved for routine expense processing in this fictional example."),
+    ("recruiting@atlaslabs.example", "Interview feedback requested: Sam Rivera", "Candidates", "People", "medium", 60, 9,
+     "The interview with Sam is complete. Please add your feedback to the hiring scorecard so the team can decide on next steps.",
+     "Interview feedback is outstanding for a completed candidate interview.",
+     "Submit interview feedback in the hiring scorecard.", "Interview panel", "Tomorrow", "pending", ""),
+    ("project@stonebridge.example", "Kickoff agenda and project owners", "Meetings", "Operations", "high", 81, 9,
+     "The kickoff is confirmed. The agenda covers milestones, dependencies, and ownership. Please review the owner list before the meeting.",
+     "A project kickoff is confirmed and asks attendees to review milestones and ownership.",
+     "Review the project owner list before the kickoff.", "Project lead", "Before kickoff", "approved", "Approved in this example. This is a review decision, not an executed project change."),
+    ("offers@brightdesk.example", "Renewal offer available this month", "Promotions", "Marketing", "low", 22, 10,
+     "Your annual plan renewal offer is available through the end of the month. View the details in your account portal.",
+     "A promotional renewal message with no immediate operational request.",
+     "", "", "", "", ""),
+    ("receipts@northstar.example", "Payment received for invoice 2011", "Finance", "Finance", "normal", 42, 11,
+     "This confirms receipt of payment for invoice 2011. Thank you for your prompt attention.",
+     "A supplier confirms payment receipt for invoice 2011.",
+     "Match the payment confirmation to invoice 2011.", "Accounts receivable", "This week", "approved", "Approved for routine reconciliation in this sample."),
+    ("maria@cedarworks.example", "Change request: additional reporting scope", "Clients", "Sales", "high", 83, 12,
+     "We would like to add a monthly reporting view to the agreed scope. Please let us know the impact on delivery timing and cost before we proceed.",
+     "A client requests additional reporting scope and wants an estimate of cost and schedule impact.",
+     "Assess the scope change and provide a cost and timeline estimate.", "Account manager", "Thursday", "pending", ""),
+    ("careers@atlaslabs.example", "Interview reschedule request", "Candidates", "People", "normal", 32, 13,
+     "I am sorry, but I need to reschedule our interview due to a calendar conflict. Could we look at another time later this week?",
+     "A candidate requests a new interview time due to a scheduling conflict.",
+     "Offer alternative interview times.", "Recruiting", "This week", "rejected", "Rejected as a duplicate action because a replacement interview was already scheduled."),
+    ("minutes@harborview.example", "Notes and decisions from Monday's review", "Meetings", "Operations", "medium", 54, 14,
+     "Attached are the notes from Monday's review. The team agreed to track the open risks and revisit the delivery forecast at the next check-in.",
+     "Meeting notes record open risks and a follow-up on the delivery forecast.",
+     "Carry the open risks into the next check-in agenda.", "Project lead", "Next check-in", "approved", "Approved as a follow-up reminder in this sample."),
+    ("deals@brightdesk.example", "A little something for your next order", "Promotions", "Marketing", "low", 8, 15,
+     "Use the seasonal offer code at checkout before it expires. Terms and conditions apply.",
+     "A general discount promotion. No business action is required.",
+     "", "", "", "", ""),
+    ("tax@northstar.example", "Year-end tax documents required", "Finance", "Finance", "high", 80, 16,
+     "Please provide the missing year-end tax documents so the filing package can be completed. Let us know if any document is unavailable.",
+     "The finance provider is waiting for missing year-end tax documents.",
+     "Gather and send the missing year-end tax documents.", "Finance", "Friday", "pending", ""),
+    ("feedback@cedarworks.example", "Customer feedback after rollout", "Clients", "Customer Success", "normal", 40, 17,
+     "The rollout went smoothly and our team appreciated the clear handover. We have one small suggestion about the reporting layout for future releases.",
+     "A customer shares positive rollout feedback and one suggestion for a future improvement.",
+     "Record the reporting-layout suggestion for product review.", "Customer success", "Next planning cycle", "approved", "Approved for backlog consideration in this example."),
+    ("leadership@harborview.example", "Leadership sync: risks and priorities", "Meetings", "Leadership", "medium", 59, 18,
+     "For our next leadership sync, please bring the current risk register and the top priorities for the coming fortnight.",
+     "A leadership meeting requests an updated risk register and near-term priorities.",
+     "Prepare the current risk register and fortnight priorities.", "Department leads", "Before the meeting", "pending", ""),
+    ("recruiting@atlaslabs.example", "Recruitment pipeline update", "Candidates", "People", "normal", 36, 19,
+     "Here is the weekly recruitment pipeline update, including applications received, interviews completed, and roles still open.",
+     "A routine recruitment pipeline update with no individual decision request.",
+     "Review open roles during the weekly recruiting check-in.", "Recruiting lead", "Weekly check-in", "approved", "Approved as a recurring review reminder in this sample."),
+]
+
+def _sample_emails():
+    now = datetime.now(timezone.utc)
+    emails = []
+    for index, row in enumerate(_SAMPLE_EMAIL_ROWS, start=1):
+        (sender, subject, category, department, urgency, score, days_ago,
+         body, summary, action_text, owner, deadline, status, review_note) = row
+        action_items = []
+        if action_text:
+            action_items.append({
+                "description": action_text,
+                "owner": owner,
+                "deadline": deadline,
+                "status": status,
+                "review_note": review_note,
+            })
+        emails.append({
+            "id": f"sample-{index:02d}",
+            "sender": sender,
+            "subject": subject,
+            "category": category,
+            "department": department,
+            "urgency": urgency,
+            "score": score,
+            "received_at": now - timedelta(days=days_ago),
+            "body": body,
+            "summary": summary,
+            "key_points": [
+                summary,
+                f"Classification: {category} / {department}.",
+                "This is preloaded fictional analysis for demonstration purposes.",
+            ],
+            "priority_reason": (
+                f"Classified as {urgency} priority based on the business context "
+                "described in this fictional message."
+            ),
+            "deadlines": [deadline] if deadline else [],
+            "entities": [
+                {"label": "Sender organization", "value": sender.split("@")[-1].replace(".example", "").replace(".", " ").title()},
+            ],
+            "actions": action_items,
+        })
+    return emails
+
+
+def _demo_status_label(status):
+    return {
+        "pending": "Pending review (sample)",
+        "approved": "Approved (sample)",
+        "rejected": "Rejected (sample)",
+    }.get(status, "No action")
+
+
+def _render_demo_email_detail(email):
+    st.markdown('<div class="detail-panel">', unsafe_allow_html=True)
+    st.markdown(f"### {html.escape(email['subject'])}")
+    st.caption(
+        f"From: {html.escape(email['sender'])} · "
+        f"{email['received_at'].strftime('%b %d, %Y')}"
+    )
+    st.divider()
+    st.markdown("#### Message")
+    st.write(email["body"])
+    st.divider()
+    st.markdown("#### AI analysis · Sample")
+    first, second, third = st.columns(3)
+    first.metric("Priority score", email["score"])
+    second.metric("Urgency", email["urgency"].title())
+    third.metric("Business impact", "High" if email["score"] >= 80 else "Moderate" if email["score"] >= 50 else "Low")
+    st.markdown("#### Summary")
+    st.write(email["summary"])
+    st.markdown("#### Classification")
+    a, b, c = st.columns(3)
+    a.write(f"**Category**  \n{email['category']}")
+    b.write(f"**Department**  \n{email['department']}")
+    c.write("**Sender type**  \nBusiness contact")
+    st.markdown("#### Why this matters")
+    st.write(email["priority_reason"])
+    st.markdown("#### Key points")
+    for point in email["key_points"]:
+        st.markdown(f"- {point}")
+    if email["deadlines"]:
+        st.markdown("#### Deadlines")
+        for deadline in email["deadlines"]:
+            st.write(deadline)
+    st.markdown("#### Mentioned in this email")
+    for entity in email["entities"]:
+        with st.container(border=True):
+            st.caption(entity["label"])
+            st.write(entity["value"])
+    st.markdown("#### Suggested actions · Simulation only")
+    if not email["actions"]:
+        st.caption("No action suggested for this sample email.")
+    for action in email["actions"]:
+        with st.container(border=True):
+            st.write(action["description"])
+            st.caption(
+                f"Owner: {action['owner']} · Deadline: {action['deadline']} · "
+                f"Status: {_demo_status_label(action['status'])}"
+            )
+            if action["review_note"]:
+                st.info(f"Sample review note: {action['review_note']}")
+    st.caption("Fictional email and preloaded sample analysis. No real action can be taken here.")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def demo_workspace():
+    emails = _sample_emails()
+    categories = ["Finance", "Clients", "Meetings", "Promotions", "Candidates", "Important"]
+    actions = [
+        (email, action)
+        for email in emails
+        for action in email["actions"]
+    ]
+    st.warning(
+        "**DEMO ONLY · SAMPLE DATA**  \n"
+        "This workspace contains 30 fictional emails and preloaded example analysis. "
+        "Senders, messages, priorities, and review decisions are illustrative only. "
+        "Nothing is connected to Gmail, saved to a real account, or executed."
+    )
+
+    if st.session_state.pop("_demo_navigate_to_inbox", False):
+        st.session_state["demo_navigation"] = "Inbox"
+
+    with st.sidebar:
+        st.markdown(
+            '<div class="wm-brand"><span class="wm-mark">W</span>Sample Email</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown('<span class="pill">DEMO DATA</span>', unsafe_allow_html=True)
+        st.caption("30 fictional emails · Read-only workspace")
+        st.divider()
+        page = st.radio(
+            "Sample workspace",
+            ["Overview", "Inbox", "Action review"],
+            key="demo_navigation",
+            label_visibility="collapsed",
+        )
+        st.divider()
+        st.caption("No Gmail account connected")
+        if st.button("Exit demo", key="exit_sample_email", use_container_width=True):
+            st.session_state["_wingmate_demo_mode"] = False
+            st.session_state.pop("_demo_selected_email_id", None)
+            st.rerun()
+
+    if page == "Overview":
+        st.markdown('<div class="eyebrow">SAMPLE WORKSPACE</div><h1>Sample Email</h1>', unsafe_allow_html=True)
+        st.caption("A preview of how Wingmate organizes and analyzes a business inbox.")
+        metrics = st.columns(4)
+        metrics[0].metric("Sample emails", len(emails))
+        metrics[1].metric("Categories", len(categories))
+        metrics[2].metric("Sample actions", len(actions))
+        metrics[3].metric("High priority", sum(1 for item in emails if item["score"] >= 80))
+        st.markdown("### Example inbox activity")
+        category_cols = st.columns(3)
+        for index, category in enumerate(categories):
+            count = sum(1 for item in emails if item["category"] == category)
+            category_cols[index % 3].metric(category, count)
+        st.markdown("### Recent sample emails")
+        for email in emails[:6]:
+            left, middle, right = st.columns([1.2, 4.8, 1])
+            left.caption(email["sender"].split("@")[0])
+            middle.write(f"**{email['subject']}**")
+            right.caption(email["urgency"].title())
+            if st.button("Open sample", key=f"demo_overview_open_{email['id']}"):
+                st.session_state["_demo_selected_email_id"] = email["id"]
+                st.session_state["_demo_navigate_to_inbox"] = True
+                st.rerun()
+        st.caption("All figures and decisions in this overview are fictional sample data.")
+
+    elif page == "Inbox":
+        st.markdown('<div class="eyebrow">DEMO INBOX</div><h1>Sample Email</h1>', unsafe_allow_html=True)
+        st.caption("30 fictional emails with preloaded example classifications and analysis.")
+        search_col, category_col, urgency_col = st.columns([2, 1, 1])
+        search = search_col.text_input("Search sample emails", key="demo_search")
+        category_filter = category_col.selectbox("Category", ["All"] + categories, key="demo_category")
+        urgency_filter = urgency_col.selectbox("Urgency", ["All", "critical", "high", "medium", "normal", "low"], key="demo_urgency")
+        filtered = [
+            email for email in emails
+            if (category_filter == "All" or email["category"] == category_filter)
+            and (urgency_filter == "All" or email["urgency"] == urgency_filter)
+            and (not search or search.casefold() in " ".join([
+                email["sender"], email["subject"], email["body"], email["summary"]
+            ]).casefold())
+        ]
+        selected_id = st.session_state.get("_demo_selected_email_id")
+        selected = next((item for item in emails if item["id"] == selected_id), None)
+        if selected:
+            if st.button("← Back to sample inbox", key="demo_back_to_inbox"):
+                st.session_state.pop("_demo_selected_email_id", None)
+                st.rerun()
+            _render_demo_email_detail(selected)
+        else:
+            st.caption(f"{len(filtered)} sample emails")
+            for email in filtered:
+                left, middle, right = st.columns([1.35, 5, 1.1])
+                left.caption(email["sender"].split("@")[0])
+                middle.write(f"**{email['subject']}**")
+                middle.caption(f"{email['category']} · {email['department']} · Sample analysis available")
+                right.caption(email["urgency"].title())
+                if st.button("Open", key=f"demo_open_{email['id']}", use_container_width=True):
+                    st.session_state["_demo_selected_email_id"] = email["id"]
+                    st.rerun()
+            if not filtered:
+                st.info("No sample emails match these filters.")
+
+    elif page == "Action review":
+        st.markdown('<div class="eyebrow">SAMPLE HUMAN REVIEW</div><h1>Action review</h1>', unsafe_allow_html=True)
+        st.caption("These are illustrative review outcomes. The controls are intentionally read-only.")
+        status_filter = st.segmented_control(
+            "Sample review status",
+            ["All", "pending", "approved", "rejected"],
+            default="All",
+            key="demo_action_status",
+        )
+        filtered_actions = [
+            (email, action) for email, action in actions
+            if status_filter == "All" or action["status"] == status_filter
+        ]
+        counts = st.columns(3)
+        for column, status in zip(counts, ["pending", "approved", "rejected"]):
+            count = sum(1 for _, action in actions if action["status"] == status)
+            column.metric(_demo_status_label(status), count)
+        st.caption(f"{len(filtered_actions)} sample action items")
+        for email, action in filtered_actions:
+            with st.container(border=True):
+                st.markdown(f"**{action['description']}**")
+                st.caption(f"Sample email: {email['subject']} · From: {email['sender']}")
+                a, b, c = st.columns(3)
+                a.write(f"**Owner**  \n{action['owner']}")
+                b.write(f"**Deadline**  \n{action['deadline']}")
+                c.write(f"**Status**  \n{_demo_status_label(action['status'])}")
+                if action["review_note"]:
+                    st.info(f"Sample review note: {action['review_note']}")
+        st.caption("No approve, reject, edit, sync, or send operation is available in the demo.")
+
 
 
 def dashboard(account):
@@ -1707,6 +2084,11 @@ def settings_page(account):
         st.session_state.pop("selected_email_id", None)
         st.logout()
 
+
+# Public, read-only sample workspace. It runs before authentication and has no DB access.
+if st.session_state.get("_wingmate_demo_mode", False):
+    demo_workspace()
+    st.stop()
 
 # Require persistent Google identity before accessing a Wingmate workspace.
 if not getattr(st.user, "is_logged_in", False):
