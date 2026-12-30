@@ -1271,12 +1271,13 @@ def show_email_detail(email):
 def connect_screen():
     st.markdown("""
     <div class="hero">
-        <div class="eyebrow">BUSINESS EMAIL INTELLIGENCE</div>
+        <div class="eyebrow">WINGMATE IS LIVE</div>
         <h1>Your inbox deserves a second brain.</h1>
         <p>
-            Wingmate organizes business email, identifies what needs attention,
-            extracts important details, and helps you review the next steps.
-            Your decisions stay yours.
+            Wingmate is live. Sign in with Google and connect your Gmail to get
+            started. Wingmate organizes business email, identifies what needs
+            attention, extracts important details, and helps you review the
+            next steps. Your decisions stay yours.
         </p>
     </div>
     """, unsafe_allow_html=True)
@@ -1346,9 +1347,15 @@ def dashboard(account):
         unsafe_allow_html=True,
     )
 
-    st.caption(
-        "Your full mailbox remains available. AI analysis automatically "
-        "processes your 30 newest emails when provider capacity is available."
+    st.info(
+        "**About AI email analysis**\n\n"
+        "Wingmate analyzes up to the 30 newest emails in each connected account. "
+        "All imported emails remain available in your inbox, and you can still "
+        "open and read older emails. Emails outside that 30-email window are "
+        "not analyzed by AI.\n\n"
+        "The 30-email window is a product processing limit. Separately, Groq's "
+        "rate limits can temporarily delay analysis of eligible emails. "
+        "Wingmate resumes queued processing when provider capacity is available."
     )
 
     metric_cols = st.columns(4)
