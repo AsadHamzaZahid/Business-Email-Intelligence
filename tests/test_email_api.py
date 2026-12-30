@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -588,3 +588,136 @@ def test_sync_email_account_not_found(api_client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Email account not found."
+
+
+def test_reanalysis_adds_new_actions_without_overwriting_reviewed_actions(
+    api_client,
+    monkeypatch,
+):
+    from backend.models.email_action import EmailAction
+    from backend.schemas import (
+        ActionItem,
+        BusinessImpact,
+        Department,
+        EmailCategory,
+        EmailIntelligenceOutput,
+        SenderType,
+        Urgency,
+    )
+    from backend.services.email_intelligence_service import EmailIntelligenceResult
+
+    client, db = api_client
+    email = create_test_email(db)
+
+    def make_result(action_descriptions):
+        analysis = EmailIntelligenceOutput(
+            category=EmailCategory.CLIENT,
+            sender_type=SenderType.CLIENT,
+            department=Department.SALES,
+            summary="Updated analysis.",
+            key_points=["Updated key point"],
+            urgency=Urgency.LOW,
+            business_impact=BusinessImpact.LOW,
+            priority_reason="Reanalysis regression test.",
+            action_items=[
+                ActionItem(
+                    description=description,
+                    owner_role="recipient",
+                    deadline=None,
+                )
+                for description in action_descriptions
+            ],
+            deadlines=[],
+            entities=[],
+            confidence=0.95,
+        )
+
+        return EmailIntelligenceResult(
+            analysis=analysis,
+            priority_score=20,
+        )
+
+    first_result = make_result([
+        "Review the project proposal",
+        "Check the project budget",
+    ])
+
+    second_result = make_result([
+        "Review the project proposal",
+        "Check the project budget",
+        "Prepare the project timeline",
+    ])
+
+    analyze_mock = Mock(
+        side_effect=[
+            first_result,
+            second_result,
+            second_result,
+        ]
+    )
+
+    monkeypatch.setattr(
+        "backend.services.email_processing_service.analyze_email",
+        analyze_mock,
+    )
+
+    # Initial analysis creates two actions.
+    first_response = client.post(f"/emails/{email.id}/analyze")
+    assert first_response.status_code == 200
+    assert len(first_response.json()["action_items"]) == 2
+
+    actions = db.query(EmailAction).filter(
+        EmailAction.email_id == email.id
+    ).order_by(EmailAction.created_at.asc()).all()
+
+    assert len(actions) == 2
+
+    edited_action = actions[0]
+    edited_action.description = "Edited proposal review wording"
+    edited_action.approval_status = "approved"
+
+    rejected_action = actions[1]
+    rejected_action.approval_status = "rejected"
+
+    db.commit()
+
+    edited_id = edited_action.id
+    rejected_id = rejected_action.id
+
+    # Reanalysis should add the genuinely new action only.
+    second_response = client.post(f"/emails/{email.id}/analyze")
+    assert second_response.status_code == 200
+
+    refreshed = db.query(EmailAction).filter(
+        EmailAction.email_id == email.id
+    ).all()
+
+    assert len(refreshed) == 3
+
+    edited = db.get(EmailAction, edited_id)
+    rejected = db.get(EmailAction, rejected_id)
+
+    assert edited.description == "Edited proposal review wording"
+    assert edited.original_description == "Review the project proposal"
+    assert edited.approval_status == "approved"
+
+    assert rejected.approval_status == "rejected"
+
+    new_actions = [
+        action for action in refreshed
+        if action.description == "Prepare the project timeline"
+    ]
+
+    assert len(new_actions) == 1
+    assert new_actions[0].approval_status == "pending"
+
+    # Repeating the same analysis must not create another copy.
+    third_response = client.post(f"/emails/{email.id}/analyze")
+    assert third_response.status_code == 200
+
+    final_actions = db.query(EmailAction).filter(
+        EmailAction.email_id == email.id
+    ).all()
+
+    assert len(final_actions) == 3
+    assert analyze_mock.call_count == 3

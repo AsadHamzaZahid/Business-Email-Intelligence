@@ -1,5 +1,7 @@
 
 from uuid import UUID
+import re
+import unicodedata
 
 from sqlalchemy.orm import Session
 
@@ -11,6 +13,31 @@ from backend.services.email_intelligence_service import EmailIntelligenceResult
 
 class EmailNotFoundError(Exception):
     """Raised when the target email does not exist."""
+
+
+def _normalize_action_description(description: str) -> str:
+    """Normalize action text for conservative duplicate detection."""
+    normalized = unicodedata.normalize("NFKC", description).casefold()
+    normalized = re.sub(r"[^\w\s]", " ", normalized)
+    return " ".join(normalized.split())
+
+
+def _existing_action_descriptions(actions) -> set[str]:
+    """Include both original and edited descriptions."""
+    descriptions = set()
+
+    for action in actions:
+        for value in (
+            action.original_description,
+            action.description,
+        ):
+            if value:
+                normalized = _normalize_action_description(value)
+                if normalized:
+                    descriptions.add(normalized)
+
+    return descriptions
+
 
 
 def persist_email_intelligence(
@@ -67,18 +94,29 @@ def persist_email_intelligence(
 
     intelligence.confidence = analysis.confidence
 
-    if is_first_analysis:
-        for item in analysis.action_items:
-            session.add(
-                EmailAction(
-                    email_id=email.id,
-                    description=item.description,
-                    original_description=item.description,
-                    owner_role=item.owner_role,
-                    deadline=item.deadline,
-                    approval_status="pending",
-                )
+    # Reconcile newly generated suggestions on every analysis.
+    # Existing actions, edits, and human review decisions are preserved.
+    existing_actions = list(email.action_items or [])
+    known_descriptions = _existing_action_descriptions(existing_actions)
+
+    for item in analysis.action_items:
+        normalized = _normalize_action_description(item.description)
+
+        if not normalized or normalized in known_descriptions:
+            continue
+
+        email.action_items.append(
+            EmailAction(
+                description=item.description,
+                original_description=item.description,
+                owner_role=item.owner_role,
+                deadline=item.deadline,
+                approval_status="pending",
             )
+        )
+
+        # Prevent duplicates within the same model response as well.
+        known_descriptions.add(normalized)
 
     session.flush()
 

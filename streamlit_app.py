@@ -995,6 +995,26 @@ def show_email_detail(email):
         st.markdown("</div>", unsafe_allow_html=True)
         return
 
+    if st.button(
+        "Reanalyse email",
+        key=f"reanalyze_{email.id}",
+        help="Run a fresh analysis while preserving existing action review decisions.",
+    ):
+        with st.spinner("Reanalysing email..."):
+            try:
+                with db_session() as db:
+                    process_email(session=db, email_id=email.id)
+                    db.commit()
+
+                clear_workspace_caches(email.email_account_id)
+                st.success(
+                    "Analysis refreshed. Existing action decisions were preserved."
+                )
+                st.rerun()
+
+            except Exception as exc:
+                st.error(f"Reanalysis failed: {type(exc).__name__}")
+
     score = intel.priority_score if intel.priority_score is not None else "N/A"
     c1, c2, c3 = st.columns(3)
     c1.metric("Priority score", score)
@@ -1028,11 +1048,52 @@ def show_email_detail(email):
         entity_columns = st.columns(2)
 
         for index, item in enumerate(intel.entities):
-            with entity_columns[index % 2]:
-                entity_label = item.entity_type.replace("_", " ").title()
-                st.markdown(f"**{entity_label}**")
-                st.caption(item.value)
+            if isinstance(item, dict):
+                entity_type = (
+                    item.get("entity_type")
+                    or item.get("type")
+                    or item.get("label")
+                    or item.get("category")
+                    or "Detail"
+                )
+                entity_value = (
+                    item.get("value")
+                    or item.get("name")
+                    or item.get("text")
+                    or ""
+                )
+            else:
+                entity_type = (
+                    getattr(item, "entity_type", None)
+                    or getattr(item, "type", None)
+                    or getattr(item, "label", None)
+                    or "Detail"
+                )
+                entity_value = (
+                    getattr(item, "value", None)
+                    or getattr(item, "name", None)
+                    or getattr(item, "text", None)
+                    or ""
+                )
 
+            if isinstance(entity_value, dict):
+                entity_value = ", ".join(
+                    f"{key}: {value}"
+                    for key, value in entity_value.items()
+                )
+            elif isinstance(entity_value, list):
+                entity_value = ", ".join(str(value) for value in entity_value)
+
+            entity_label = str(entity_type).replace("_", " ").title()
+            entity_value = str(entity_value).strip()
+
+            if not entity_value:
+                continue
+
+            with entity_columns[index % 2]:
+                with st.container(border=True):
+                    st.caption(entity_label)
+                    st.markdown(f"**{entity_value}**")
     st.markdown("#### Suggested actions")
     actions = email.action_items or []
 
