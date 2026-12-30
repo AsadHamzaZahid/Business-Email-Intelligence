@@ -10,5 +10,5 @@ def get_groq_client() -> Groq:
     return Groq(
         api_key=settings.groq_api_key,
         timeout=60.0,
-        max_retries=2,
+        max_retries=0,
     )

@@ -28,7 +28,7 @@ def test_groq_client_uses_explicit_timeout_and_retries(monkeypatch):
         groq_constructor.assert_called_once_with(
             api_key="test-api-key",
             timeout=60.0,
-            max_retries=2,
+            max_retries=0,
         )
     finally:
         llm_client.get_groq_client.cache_clear()

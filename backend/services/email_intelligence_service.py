@@ -50,7 +50,7 @@ def analyze_email(
                 "schema": EmailIntelligenceOutput.model_json_schema(),
             },
         },
-        max_completion_tokens=1200,
+        max_completion_tokens=4096,
     )
 
     message = response.choices[0].message

@@ -508,3 +508,90 @@ def test_rate_limit_delay_has_safe_fallback():
     exception = Exception("Rate limited")
 
     assert worker_module._get_rate_limit_delay(exception) == 60.0
+
+
+
+def test_claim_limit_is_newest_30_per_account_and_isolated(db_session):
+    token = uuid.uuid4().hex
+    base_time = datetime.now(timezone.utc) - timedelta(days=1)
+
+    account_a = EmailAccount(
+        email_address=f"capacity-a-{token}@example.com",
+        provider="gmail",
+    )
+    account_b = EmailAccount(
+        email_address=f"capacity-b-{token}@example.com",
+        provider="gmail",
+    )
+    db_session.add_all([account_a, account_b])
+    db_session.flush()
+
+    thread_a = EmailThread(
+        email_account_id=account_a.id,
+        gmail_thread_id=f"capacity-thread-a-{token}",
+    )
+    thread_b = EmailThread(
+        email_account_id=account_b.id,
+        gmail_thread_id=f"capacity-thread-b-{token}",
+    )
+    db_session.add_all([thread_a, thread_b])
+    db_session.flush()
+
+    account_a_jobs = []
+    for index in range(31):
+        email = Email(
+            email_account_id=account_a.id,
+            thread_id=thread_a.id,
+            gmail_message_id=f"capacity-a-{token}-{index}",
+            sender="sender@example.com",
+            subject=f"Capacity test email {index}",
+            body_text="Capacity test.",
+            received_at=base_time + timedelta(minutes=index),
+        )
+        db_session.add(email)
+        db_session.flush()
+
+        job = EmailAnalysisJob(email_id=email.id, priority=10)
+        db_session.add(job)
+        account_a_jobs.append((email.id, job))
+
+    email_b = Email(
+        email_account_id=account_b.id,
+        thread_id=thread_b.id,
+        gmail_message_id=f"capacity-b-{token}",
+        sender="sender@example.com",
+        subject="Other account email",
+        body_text="Other account capacity test.",
+        received_at=base_time,
+    )
+    db_session.add(email_b)
+    db_session.flush()
+
+    job_b = EmailAnalysisJob(email_id=email_b.id, priority=10)
+    db_session.add(job_b)
+    db_session.commit()
+
+    expected_account_a_job_ids = {
+        job.id for _, job in account_a_jobs[1:]
+    }
+
+    claimed_ids = set()
+    for _ in range(31):
+        claimed = claim_next_job(db_session)
+        assert claimed is not None
+        claimed_ids.add(claimed[0])
+
+    assert claimed_ids == expected_account_a_job_ids | {job_b.id}
+
+    oldest_job = account_a_jobs[0][1]
+    db_session.refresh(oldest_job)
+    assert oldest_job.status == "pending"
+
+    for _, job in account_a_jobs[1:]:
+        db_session.refresh(job)
+        assert job.status == "processing"
+
+    db_session.refresh(job_b)
+    assert job_b.status == "processing"
+
+    assert claim_next_job(db_session) is None

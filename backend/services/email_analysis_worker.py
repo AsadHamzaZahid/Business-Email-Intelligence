@@ -6,8 +6,8 @@ from email.utils import parsedate_to_datetime
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.orm import Session, aliased, sessionmaker
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from groq import RateLimitError
@@ -255,10 +255,11 @@ def _record_rate_limit(
         db.commit()
 def claim_next_job(db: Session) -> tuple[UUID, datetime] | None:
     """
-    Returns (job_id, claim_token).
+    Claim one pending job belonging to an account's 30 newest
+    non-deleted emails.
 
-    locked_at is the stable ownership token.
-    locked_until is the renewable lease expiry.
+    Older jobs remain pending and can become eligible if newer
+    emails are deleted. Existing completed analyses are untouched.
     """
 
     now = utc_now()
@@ -275,9 +276,32 @@ def claim_next_job(db: Session) -> tuple[UUID, datetime] | None:
     if active_cooldown is not None:
         db.rollback()
         return None
+
+    newer_email = aliased(Email)
+
+    newer_email_count = (
+        select(func.count(newer_email.id))
+        .where(
+            newer_email.email_account_id == Email.email_account_id,
+            newer_email.is_deleted.is_(False),
+            or_(
+                newer_email.received_at > Email.received_at,
+                and_(
+                    newer_email.received_at == Email.received_at,
+                    newer_email.id > Email.id,
+                ),
+            ),
+        )
+        .correlate(Email)
+        .scalar_subquery()
+    )
+
     statement = (
         select(EmailAnalysisJob)
+        .join(Email, Email.id == EmailAnalysisJob.email_id)
         .where(
+            Email.is_deleted.is_(False),
+            newer_email_count < 30,
             EmailAnalysisJob.status == "pending",
             EmailAnalysisJob.attempts < EmailAnalysisJob.max_attempts,
             or_(
@@ -327,7 +351,6 @@ def claim_next_job(db: Session) -> tuple[UUID, datetime] | None:
     db.commit()
 
     return job_id, claim_token
-
 
 def renew_job_lease(
     session_factory: sessionmaker,
